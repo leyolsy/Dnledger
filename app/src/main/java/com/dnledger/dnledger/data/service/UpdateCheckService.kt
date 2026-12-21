@@ -15,6 +15,9 @@ data class AppUpdateInfo(
     val latestVersion: String,
     val releaseUrl: String,
     val apkDownloadUrl: String?,
+    val apkFileName: String? = null,
+    val apkSizeBytes: Long? = null,
+    val apkSha256: String? = null,
     val releaseNotes: String?,
     val publishedAt: String?,
 )
@@ -66,11 +69,15 @@ object UpdateCheckService {
 
                         if (isNewerVersion(latest = latestVersion, current = normalizedCurrent)) {
                             val apkAsset = pickApkAsset(release.assets)
+                            val expectedSha256 = extractSha256(apkAsset?.digest, release.body)
                             UpdateCheckResult.UpdateAvailable(
                                 AppUpdateInfo(
                                     latestVersion = latestVersion,
                                     releaseUrl = release.htmlUrl.ifBlank { FALLBACK_RELEASES_URL },
                                     apkDownloadUrl = apkAsset?.browserDownloadUrl,
+                                    apkFileName = apkAsset?.name?.takeIf { it.isNotBlank() },
+                                    apkSizeBytes = apkAsset?.size?.takeIf { it > 0L },
+                                    apkSha256 = expectedSha256,
                                     releaseNotes = release.body?.trim()?.ifEmpty { null },
                                     publishedAt = release.publishedAt?.take(10),
                                 ),
@@ -130,6 +137,26 @@ object UpdateCheckService {
         } ?: apks.firstOrNull()
     }
 
+    private fun extractSha256(assetDigest: String?, releaseBody: String?): String? {
+        if (!assetDigest.isNullOrBlank()) {
+            val cleaned = assetDigest.trim()
+                .removePrefix("sha256:")
+                .removePrefix("SHA256:")
+                .trim()
+                .lowercase()
+            if (SHA256_REGEX.matches(cleaned)) return cleaned
+        }
+        if (!releaseBody.isNullOrBlank()) {
+            val match = SHA256_IN_NOTES_REGEX.find(releaseBody)
+            val found = match?.groupValues?.getOrNull(1)?.lowercase()
+            if (found != null && SHA256_REGEX.matches(found)) return found
+        }
+        return null
+    }
+
+    private val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
+    private val SHA256_IN_NOTES_REGEX = Regex("SHA-256[^0-9a-fA-F]{0,64}([0-9a-fA-F]{64})")
+
     @Serializable
     private data class GitHubReleaseDto(
         @SerialName("tag_name") val tagName: String = "",
@@ -143,5 +170,7 @@ object UpdateCheckService {
     private data class GitHubReleaseAssetDto(
         @SerialName("name") val name: String = "",
         @SerialName("browser_download_url") val browserDownloadUrl: String = "",
+        @SerialName("size") val size: Long = 0L,
+        @SerialName("digest") val digest: String? = null,
     )
 }

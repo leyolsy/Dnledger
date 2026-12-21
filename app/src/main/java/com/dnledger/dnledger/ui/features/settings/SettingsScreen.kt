@@ -43,8 +43,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -66,15 +68,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dnledger.dnledger.AppContainer
 import com.dnledger.dnledger.R
 import com.dnledger.dnledger.data.repository.BackupPreview
+import com.dnledger.dnledger.data.service.AppUpdateDownloader
 import com.dnledger.dnledger.ui.components.rememberConfirmDialog
 import com.dnledger.dnledger.ui.feedback.showInstant
 import com.dnledger.dnledger.ui.icons.AppIcons
 import com.dnledger.dnledger.ui.theme.Newsreader
 import com.dnledger.dnledger.ui.theme.spacing
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +102,42 @@ fun SettingsScreen(
     var isExporting by rememberSaveable { mutableStateOf(false) }
     var isRestoring by rememberSaveable { mutableStateOf(false) }
     var showExportSheet by rememberSaveable { mutableStateOf(false) }
+    var canInstallPackages by remember {
+        mutableStateOf(AppUpdateDownloader.canInstallPackages(context))
+    }
+
+    fun installDownloadedApk(apkFile: File) {
+        if (!AppUpdateDownloader.canInstallPackages(context)) {
+            canInstallPackages = false
+            return
+        }
+        val launched = AppUpdateDownloader.launchPackageInstaller(context, apkFile)
+        if (!launched) {
+            scope.launch {
+                rootSnackbar.showInstant(context.getString(R.string.settings_update_install_failed))
+            }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val allowed = AppUpdateDownloader.canInstallPackages(context)
+                canInstallPackages = allowed
+                if (allowed && container.settingsViewModel.pendingInstallAfterPermission) {
+                    container.settingsViewModel.pendingInstallAfterPermission = false
+                    val ready = container.settingsViewModel.uiState.value.downloadState
+                        as? UpdateDownloadState.ReadyToInstall
+                    if (ready != null) {
+                        installDownloadedApk(ready.apkFile)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun export(format: ExportFormat) {
         showExportSheet = false
@@ -188,9 +231,38 @@ fun SettingsScreen(
         UpdateSheetHost(
             currentVersion = state.versionName,
             updateInfo = availableUpdate.info,
-            onDownload = { url ->
-                container.settingsViewModel.dismissUpdateSheet()
-                openExternalUrl(url)
+            downloadState = state.downloadState,
+            needsInstallPermission = !canInstallPackages,
+            onDownload = {
+                val info = availableUpdate.info
+                if (info.apkDownloadUrl.isNullOrBlank()) {
+                    container.settingsViewModel.dismissUpdateSheet()
+                    openExternalUrl(info.releaseUrl)
+                } else {
+                    container.settingsViewModel.startUpdateDownload(
+                        cacheDir = context.cacheDir,
+                        onReady = { apkFile ->
+                            if (AppUpdateDownloader.canInstallPackages(context)) {
+                                canInstallPackages = true
+                                installDownloadedApk(apkFile)
+                            } else {
+                                canInstallPackages = false
+                            }
+                        },
+                    )
+                }
+            },
+            onCancelDownload = { container.settingsViewModel.cancelUpdateDownload() },
+            onInstall = { apkFile -> installDownloadedApk(apkFile) },
+            onGrantInstallPermission = {
+                container.settingsViewModel.pendingInstallAfterPermission = true
+                val opened = AppUpdateDownloader.openInstallPermissionSettings(context)
+                if (!opened) {
+                    container.settingsViewModel.pendingInstallAfterPermission = false
+                    scope.launch {
+                        rootSnackbar.showInstant(context.getString(R.string.settings_update_install_failed))
+                    }
+                }
             },
             onOpenRelease = { url ->
                 container.settingsViewModel.dismissUpdateSheet()
@@ -377,6 +449,7 @@ fun SettingsScreenContent(
                     )
                     CheckForUpdatesTile(
                         updateState = state.updateState,
+                        downloadState = state.downloadState,
                         enabled = !isBusy && state.updateState !is UpdateCheckState.Checking,
                         onTap = onCheckForUpdates,
                     )
@@ -422,72 +495,89 @@ fun SettingsScreenContent(
 @Composable
 private fun CheckForUpdatesTile(
     updateState: UpdateCheckState,
+    downloadState: UpdateDownloadState,
     enabled: Boolean,
     onTap: () -> Unit,
 ) {
     val spacing = MaterialTheme.spacing
     val colorScheme = MaterialTheme.colorScheme
+    val isDownloading = downloadState is UpdateDownloadState.Downloading
+    val isReadyToInstall = downloadState is UpdateDownloadState.ReadyToInstall
 
-    val (icon, badgeBg, badgeTint) = when (updateState) {
-        is UpdateCheckState.UpdateAvailable -> Triple(
-            AppIcons.Download,
-            colorScheme.primaryContainer,
-            colorScheme.primary,
-        )
-
-        is UpdateCheckState.UpToDate -> Triple(
+    val (icon, badgeBg, badgeTint) = when {
+        isReadyToInstall -> Triple(
             AppIcons.CircleCheck,
             colorScheme.tertiaryContainer,
             colorScheme.tertiary,
         )
 
-        is UpdateCheckState.Error -> Triple(
+        updateState is UpdateCheckState.UpdateAvailable -> Triple(
+            AppIcons.Download,
+            colorScheme.primaryContainer,
+            colorScheme.primary,
+        )
+
+        updateState is UpdateCheckState.UpToDate -> Triple(
+            AppIcons.CircleCheck,
+            colorScheme.tertiaryContainer,
+            colorScheme.tertiary,
+        )
+
+        updateState is UpdateCheckState.Error -> Triple(
             AppIcons.CircleAlert,
             colorScheme.errorContainer,
             colorScheme.error,
         )
 
-        UpdateCheckState.Checking,
-        UpdateCheckState.NoReleases,
-        UpdateCheckState.Idle,
-        -> Triple(
+        else -> Triple(
             AppIcons.RefreshCw,
             colorScheme.surfaceContainer,
             colorScheme.onSurfaceVariant,
         )
     }
 
-    val subtitleText = when (updateState) {
-        UpdateCheckState.Idle -> stringResource(R.string.settings_updates_idle_subtitle)
-        UpdateCheckState.Checking -> stringResource(R.string.settings_updates_checking)
-        is UpdateCheckState.UpToDate -> stringResource(
+    val subtitleText = when {
+        downloadState is UpdateDownloadState.Downloading -> {
+            val pct = downloadState.percent
+            if (pct != null) {
+                stringResource(R.string.settings_update_downloading_row, pct)
+            } else {
+                stringResource(R.string.settings_update_downloading)
+            }
+        }
+
+        isReadyToInstall -> stringResource(R.string.settings_update_ready_row)
+
+        updateState is UpdateCheckState.Idle -> stringResource(R.string.settings_updates_idle_subtitle)
+        updateState is UpdateCheckState.Checking -> stringResource(R.string.settings_updates_checking)
+        updateState is UpdateCheckState.UpToDate -> stringResource(
             R.string.settings_updates_up_to_date,
             updateState.currentVersion,
         )
 
-        is UpdateCheckState.UpdateAvailable -> stringResource(
+        updateState is UpdateCheckState.UpdateAvailable -> stringResource(
             R.string.settings_updates_available_subtitle,
             updateState.info.latestVersion,
         )
 
-        UpdateCheckState.NoReleases -> stringResource(R.string.settings_updates_none_published)
-        is UpdateCheckState.Error -> stringResource(
+        updateState is UpdateCheckState.NoReleases -> stringResource(R.string.settings_updates_none_published)
+        updateState is UpdateCheckState.Error -> stringResource(
             if (updateState.isNetworkError) {
                 R.string.settings_updates_error_offline
             } else {
                 R.string.settings_updates_error_generic
             },
         )
+
+        else -> stringResource(R.string.settings_updates_idle_subtitle)
     }
 
-    val subtitleColor = when (updateState) {
-        is UpdateCheckState.UpdateAvailable -> colorScheme.primary
-        is UpdateCheckState.UpToDate -> colorScheme.tertiary
-        is UpdateCheckState.Error -> colorScheme.error
-        UpdateCheckState.Checking,
-        UpdateCheckState.NoReleases,
-        UpdateCheckState.Idle,
-        -> colorScheme.onSurfaceVariant
+    val subtitleColor = when {
+        isReadyToInstall -> colorScheme.tertiary
+        isDownloading || updateState is UpdateCheckState.UpdateAvailable -> colorScheme.primary
+        updateState is UpdateCheckState.UpToDate -> colorScheme.tertiary
+        updateState is UpdateCheckState.Error -> colorScheme.error
+        else -> colorScheme.onSurfaceVariant
     }
 
     Row(
@@ -557,6 +647,23 @@ private fun CheckForUpdatesTile(
                 strokeWidth = 2.dp,
                 color = colorScheme.primary,
             )
+        } else if (downloadState is UpdateDownloadState.Downloading) {
+            val frac = downloadState.fraction
+            if (frac != null) {
+                CircularProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.5.dp,
+                    color = colorScheme.primary,
+                    trackColor = colorScheme.primaryContainer,
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = colorScheme.primary,
+                )
+            }
         } else {
             Icon(
                 imageVector = AppIcons.ChevronRight,

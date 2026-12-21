@@ -13,11 +13,14 @@ import com.dnledger.dnledger.data.repository.BackupService
 import com.dnledger.dnledger.data.repository.PersonalRepository
 import com.dnledger.dnledger.data.repository.StudentRepository
 import com.dnledger.dnledger.data.repository.TransactionRepository
+import com.dnledger.dnledger.data.service.ApkDownloadResult
+import com.dnledger.dnledger.data.service.AppUpdateDownloader
 import com.dnledger.dnledger.data.service.AppUpdateInfo
 import com.dnledger.dnledger.data.service.ShareService
 import com.dnledger.dnledger.data.service.UpdateCheckResult
 import com.dnledger.dnledger.data.service.UpdateCheckService
 import com.dnledger.dnledger.domain.util.AppLogger
+import java.io.File
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,11 +47,36 @@ sealed interface UpdateCheckState {
 }
 
 @Immutable
+sealed interface UpdateDownloadState {
+    data object Idle : UpdateDownloadState
+    data class Downloading(
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val speedBytesPerSec: Long,
+    ) : UpdateDownloadState {
+        val fraction: Float?
+            get() = if (totalBytes > 0L) {
+                (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+                null
+            }
+        val percent: Int?
+            get() = fraction?.let { (it * 100f).toInt().coerceIn(0, 100) }
+    }
+    data class ReadyToInstall(val apkFile: File) : UpdateDownloadState
+    data class Failed(
+        val isNetworkError: Boolean = false,
+        val isChecksumError: Boolean = false,
+    ) : UpdateDownloadState
+}
+
+@Immutable
 data class SettingsUiState(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val isLoading: Boolean = false,
     val version: String = "",
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
+    val downloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     val showUpdateSheet: Boolean = false,
 ) {
     val versionName: String
@@ -68,6 +96,8 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = mutableState.asStateFlow()
 
     private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    var pendingInstallAfterPermission: Boolean = false
 
     init {
         try {
@@ -105,9 +135,13 @@ class SettingsViewModel(
             try {
                 when (val result = UpdateCheckService.checkForUpdates(currentVersionName)) {
                     is UpdateCheckResult.UpdateAvailable -> {
-                        mutableState.update {
-                            it.copy(
+                        mutableState.update { prev ->
+                            val keepDownload = prev.updateState is UpdateCheckState.UpdateAvailable &&
+                                prev.updateState.info.latestVersion == result.info.latestVersion &&
+                                prev.downloadState is UpdateDownloadState.ReadyToInstall
+                            prev.copy(
                                 updateState = UpdateCheckState.UpdateAvailable(result.info),
+                                downloadState = if (keepDownload) prev.downloadState else UpdateDownloadState.Idle,
                                 showUpdateSheet = true,
                             )
                         }
@@ -117,6 +151,7 @@ class SettingsViewModel(
                         mutableState.update {
                             it.copy(
                                 updateState = UpdateCheckState.UpToDate(result.currentVersion),
+                                downloadState = UpdateDownloadState.Idle,
                                 showUpdateSheet = false,
                             )
                         }
@@ -126,6 +161,7 @@ class SettingsViewModel(
                         mutableState.update {
                             it.copy(
                                 updateState = UpdateCheckState.NoReleases,
+                                downloadState = UpdateDownloadState.Idle,
                                 showUpdateSheet = false,
                             )
                         }
@@ -152,6 +188,87 @@ class SettingsViewModel(
                 }
             }
         }
+    }
+
+    fun startUpdateDownload(
+        cacheDir: File,
+        onReady: (File) -> Unit,
+    ) {
+        if (updateDownloadJob?.isActive == true) return
+        val info = (mutableState.value.updateState as? UpdateCheckState.UpdateAvailable)?.info ?: return
+        val userAgentVersion = mutableState.value.versionName.ifEmpty { "1.0" }
+
+        mutableState.update {
+            it.copy(
+                downloadState = UpdateDownloadState.Downloading(
+                    downloadedBytes = 0L,
+                    totalBytes = info.apkSizeBytes ?: -1L,
+                    speedBytesPerSec = 0L,
+                ),
+            )
+        }
+
+        updateDownloadJob = viewModelScope.launch {
+            try {
+                when (
+                    val result = AppUpdateDownloader.downloadApk(
+                        cacheDir = cacheDir,
+                        info = info,
+                        userAgentVersion = userAgentVersion,
+                        onProgress = { progress ->
+                            mutableState.update { prev ->
+                                prev.copy(
+                                    downloadState = UpdateDownloadState.Downloading(
+                                        downloadedBytes = progress.downloadedBytes,
+                                        totalBytes = progress.totalBytes,
+                                        speedBytesPerSec = progress.speedBytesPerSec,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                ) {
+                    is ApkDownloadResult.Success -> {
+                        mutableState.update {
+                            it.copy(downloadState = UpdateDownloadState.ReadyToInstall(result.apkFile))
+                        }
+                        onReady(result.apkFile)
+                    }
+
+                    ApkDownloadResult.ChecksumMismatch -> {
+                        mutableState.update {
+                            it.copy(
+                                downloadState = UpdateDownloadState.Failed(isChecksumError = true),
+                            )
+                        }
+                    }
+
+                    is ApkDownloadResult.Failed -> {
+                        mutableState.update {
+                            it.copy(
+                                downloadState = UpdateDownloadState.Failed(
+                                    isNetworkError = result.isNetworkError,
+                                ),
+                            )
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                mutableState.update { it.copy(downloadState = UpdateDownloadState.Idle) }
+                throw e
+            } catch (e: Exception) {
+                AppLogger.debug("APK download failed", error = e)
+                mutableState.update {
+                    it.copy(downloadState = UpdateDownloadState.Failed(isNetworkError = false))
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        mutableState.update { it.copy(downloadState = UpdateDownloadState.Idle) }
     }
 
     fun openUpdateSheet() {
