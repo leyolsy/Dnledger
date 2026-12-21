@@ -4,24 +4,23 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,143 +37,141 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dnledger.dnledger.R
 import com.dnledger.dnledger.domain.util.AppCurrency
+import com.dnledger.dnledger.ui.theme.DNledgerTheme
 import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import com.dnledger.dnledger.ui.util.rememberReduceMotion
 
-private val StudentsHeroBarEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+private val StudentsBarEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 private val AllocationAlphas = floatArrayOf(1f, 0.60f, 0.35f, 0.22f)
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Compact B2 bar-edge custody ticker card for the Students tab.
+ * Home retains the sole tall green hero slab per DESIGN.md.
+ */
 @Composable
 internal fun StudentsSummaryCard(
     custodyTotalPaise: Int,
     positiveBalances: List<Int>,
     withBalanceCount: Int,
-    settledCount: Int,
     overdrawnCount: Int,
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberLedgerPalette()
-    val cardShape = RoundedCornerShape(22.dp)
-    val badgeText = if (withBalanceCount > 0) {
-        stringResource(R.string.students_hero_badge_funded, withBalanceCount)
+    val cardShape = RoundedCornerShape(14.dp)
+    val amountText = if (custodyTotalPaise < 0) {
+        AppCurrency.formatPaise(custodyTotalPaise)
     } else {
-        stringResource(R.string.students_hero_badge_settled)
+        AppCurrency.formatPaiseUnsigned(custodyTotalPaise)
     }
+    val amountColor = if (custodyTotalPaise < 0) palette.amber else palette.ink
 
-    Column(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .padding(top = 4.dp)
-            .clip(cardShape)
-            .background(palette.heroContainer)
-            .padding(20.dp),
+            .padding(top = 4.dp),
+        shape = cardShape,
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.line),
+        tonalElevation = 0.dp,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.students_hero_label),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = HankenGrotesk,
-                    color = palette.heroContent.copy(alpha = 0.75f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                ),
-            )
+        Column(modifier = Modifier.clip(cardShape)) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(palette.heroContent.copy(alpha = 0.12f))
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(palette.heroBadgeDot),
-                )
                 Text(
-                    text = badgeText,
+                    text = stringResource(R.string.students_compact_custody_label),
+                    modifier = Modifier.semantics { heading() },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall.copy(
+                    style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = HankenGrotesk,
-                        color = palette.heroContent,
-                        fontSize = 11.sp,
+                        color = palette.muted,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
                     ),
                 )
+
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                ) {
+                    BasicText(
+                        text = amountText,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = HankenGrotesk,
+                            color = amountColor,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.32).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = 13.sp,
+                            maxFontSize = 16.sp,
+                            stepSize = 1.sp,
+                        ),
+                    )
+                    Text(
+                        text = "·",
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = HankenGrotesk,
+                            color = palette.muted.copy(alpha = 0.6f),
+                            fontSize = 11.sp,
+                        ),
+                    )
+                    if (overdrawnCount > 0) {
+                        Text(
+                            text = stringResource(R.string.students_compact_overdrawn, overdrawnCount),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = HankenGrotesk,
+                                color = palette.amber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.students_compact_funded, withBalanceCount),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = HankenGrotesk,
+                                color = palette.muted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                    }
+                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        BasicText(
-            text = if (custodyTotalPaise < 0) {
-                AppCurrency.formatPaise(custodyTotalPaise)
-            } else {
-                AppCurrency.formatPaiseUnsigned(custodyTotalPaise)
-            },
-            maxLines = 1,
-            style = MaterialTheme.typography.displayLarge.copy(
-                fontFamily = HankenGrotesk,
-                color = palette.heroContent,
-                fontSize = 34.sp,
-                lineHeight = 38.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.68).sp,
-                fontFeatureSettings = "tnum",
-            ),
-            autoSize = TextAutoSize.StepBased(
-                minFontSize = 22.sp,
-                maxFontSize = 34.sp,
-                stepSize = 1.sp,
-            ),
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        StudentAllocationBar(
-            positiveBalances = positiveBalances,
-            barColor = palette.heroContent,
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            HeroLegendDot(
-                dotColor = palette.heroContent,
-                label = stringResource(R.string.students_legend_funded, withBalanceCount),
-                textColor = palette.heroContent.copy(alpha = 0.85f),
+            StudentAllocationBar(
+                positiveBalances = positiveBalances,
+                barColor = palette.green,
+                trackColor = palette.shareTrack,
             )
-            HeroLegendDot(
-                dotColor = palette.heroContent.copy(alpha = 0.45f),
-                label = stringResource(R.string.students_legend_settled, settledCount),
-                textColor = palette.heroContent.copy(alpha = 0.72f),
-            )
-            if (overdrawnCount > 0) {
-                HeroLegendDot(
-                    dotColor = Color(0xFFE2B776),
-                    label = stringResource(R.string.students_legend_overdrawn, overdrawnCount),
-                    textColor = Color(0xFFF6D9A8),
-                )
-            }
         }
     }
 }
@@ -183,6 +180,7 @@ internal fun StudentsSummaryCard(
 private fun StudentAllocationBar(
     positiveBalances: List<Int>,
     barColor: Color,
+    trackColor: Color,
 ) {
     val reduceMotion = rememberReduceMotion()
     var settled by remember { mutableStateOf(reduceMotion) }
@@ -193,32 +191,24 @@ private fun StudentAllocationBar(
         animationSpec = if (reduceMotion) {
             snap()
         } else {
-            tween(durationMillis = 700, easing = StudentsHeroBarEasing)
+            tween(durationMillis = 700, easing = StudentsBarEasing)
         },
-        label = "studentsHeroAlloc",
+        label = "studentsCompactAlloc",
     )
 
     val sorted = remember(positiveBalances) {
         positiveBalances.filter { it > 0 }.sortedDescending()
     }
     val total = remember(sorted) { sorted.sumOf { it.toLong() }.toFloat() }
-    val pillShape = RoundedCornerShape(99.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(6.dp),
+            .height(3.dp)
+            .background(if (sorted.isEmpty() || total <= 0f) trackColor else Color.Transparent),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        if (sorted.isEmpty() || total <= 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .clip(pillShape)
-                    .background(barColor.copy(alpha = 0.20f)),
-            )
-        } else {
+        if (sorted.isNotEmpty() && total > 0f) {
             val weights = sorted.take(6).map { bal -> maxOf(bal.toFloat(), total * 0.02f) }
             val weightSum = weights.sum()
             val animatedSum = weightSum * progress
@@ -228,7 +218,6 @@ private fun StudentAllocationBar(
                     modifier = Modifier
                         .weight(rawWeight.coerceAtLeast(0.01f))
                         .fillMaxHeight()
-                        .clip(pillShape)
                         .background(barColor.copy(alpha = alpha)),
                 )
             }
@@ -240,33 +229,17 @@ private fun StudentAllocationBar(
     }
 }
 
+@Preview(showBackground = true)
 @Composable
-private fun HeroLegendDot(
-    dotColor: Color,
-    label: String,
-    textColor: Color,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Text(
-            text = label,
-            maxLines = 1,
-            softWrap = false,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = HankenGrotesk,
-                color = textColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                fontFeatureSettings = "tnum",
-            ),
-        )
+private fun StudentsSummaryCardPreview() {
+    DNledgerTheme {
+        Box(modifier = Modifier.padding(vertical = 12.dp)) {
+            StudentsSummaryCard(
+                custodyTotalPaise = 25_250_000,
+                positiveBalances = listOf(14_000_000, 7_500_000, 3_750_000),
+                withBalanceCount = 3,
+                overdrawnCount = 0,
+            )
+        }
     }
 }

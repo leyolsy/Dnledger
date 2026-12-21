@@ -70,6 +70,9 @@
     <string name="students_section_all">All students</string>
     <string name="students_section_all_count">All students · %1$d</string>
     <string name="students_hero_label">Total in custody</string>
+    <string name="students_compact_custody_label">In custody</string>
+    <string name="students_compact_funded">%1$d funded</string>
+    <string name="students_compact_overdrawn">%1$d overdrawn</string>
     <string name="students_hero_badge_funded">%1$d with funds</string>
     <string name="students_hero_badge_settled">All settled</string>
     <string name="students_legend_funded">With funds · %1$d</string>

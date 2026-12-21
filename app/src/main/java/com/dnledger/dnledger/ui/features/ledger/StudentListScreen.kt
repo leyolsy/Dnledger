@@ -498,13 +498,12 @@ private fun StudentListView(
                 custodyTotalPaise = custodyTotalPaise,
                 positiveBalances = positiveBalances,
                 withBalanceCount = withBalanceCount,
-                settledCount = settledCount,
                 overdrawnCount = overdrawnCount,
             )
         }
 
         item(key = "students-search") {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             StudentSearchField(
                 value = searchText,
                 onValueChange = onSearchTextChange,
