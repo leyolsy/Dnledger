@@ -90,29 +90,46 @@ fun PersonalListSkeleton(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = spacing.md, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = spacing.md, vertical = 8.dp),
     ) {
         SkeletonLoader(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(82.dp),
+                .height(176.dp),
             borderRadius = 22.dp,
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(20.dp))
         SkeletonLoader(
             modifier = Modifier
-                .width(180.dp)
-                .height(20.dp),
+                .fillMaxWidth()
+                .height(44.dp),
+            borderRadius = 14.dp,
         )
-        repeat(4) {
+        Spacer(modifier = Modifier.height(24.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             SkeletonLoader(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(72.dp),
-                borderRadius = 20.dp,
+                    .width(120.dp)
+                    .height(14.dp),
+            )
+            SkeletonLoader(
+                modifier = Modifier
+                    .width(68.dp)
+                    .height(14.dp),
             )
         }
+        Spacer(modifier = Modifier.height(10.dp))
+        SkeletonLoader(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp),
+            borderRadius = 18.dp,
+        )
     }
 }
 

@@ -112,13 +112,34 @@
 
     <!-- Personal IOUs -->
     <string name="personal_title">Personal IOUs</string>
+    <string name="personal_open_balances_one">%1$d open balance</string>
+    <string name="personal_open_balances_other">%1$d open balances</string>
+    <string name="personal_archived_balances_one">%1$d settled or archived</string>
+    <string name="personal_archived_balances_other">%1$d settled or archived</string>
     <string name="personal_net_balance">Net balance</string>
+    <string name="personal_net_position">Net position</string>
+    <string name="personal_net_sub_owed">You\'re owed more than you owe</string>
+    <string name="personal_net_sub_owe">You owe more than you\'re owed</string>
+    <string name="personal_net_sub_even">All balances are even</string>
     <string name="personal_owed_to_you">Owed to you</string>
+    <string name="personal_filter_label">Filter balances</string>
+    <string name="personal_filter_all">All</string>
+    <string name="personal_filter_owed">Owed to you</string>
+    <string name="personal_filter_owe">You owe</string>
     <string name="personal_show_active">Show active</string>
-    <string name="personal_show_archived">Show settled &amp; archived</string>
+    <string name="personal_show_archived">Archived IOUs</string>
     <string name="personal_add_iou">Add IOU</string>
-    <string name="personal_section_owes_me">People who owe you</string>
+    <string name="personal_new_iou">New IOU</string>
+    <string name="personal_section_owes_me">Owed to you</string>
     <string name="personal_section_i_owe">You owe</string>
+    <string name="personal_section_heading">%1$s · %2$d</string>
+    <string name="personal_pct_of_total">%1$d%% of total</string>
+    <string name="personal_pct_less_than_one">&lt;1%% of total</string>
+    <string name="personal_row_owes_you">owes you</string>
+    <string name="personal_row_you_owe">you owe</string>
+    <string name="personal_empty_filter_title">No balances here</string>
+    <string name="personal_empty_filter_body_owed">No one currently owes you in this view.</string>
+    <string name="personal_empty_filter_body_owe">You don\'t owe anyone in this view.</string>
     <string name="personal_empty_archived_title">No settled or archived items</string>
     <string name="personal_empty_active_title">Nothing to remember</string>
     <string name="personal_empty_archived_body">Completed or archived loans will appear here.</string>
