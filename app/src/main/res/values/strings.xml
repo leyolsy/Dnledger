@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DNledger</string>
+
+    <!-- Common Actions & States -->
+    <string name="action_retry">Retry</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_ok">OK</string>
+    <string name="action_save">Save</string>
+    <string name="action_back">Back</string>
+    <string name="action_share">Share</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_void">Void</string>
+    <string name="action_all">All</string>
+    <string name="action_view_all">View all</string>
+    <string name="action_reset_filter">Reset filter</string>
+    <string name="action_copied_clipboard">Copied to clipboard</string>
+    <string name="error_open_failed">Could not open that.</string>
+    <string name="error_log_amount">Couldn\'t log the amount. Try again.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_students">Students</string>
+    <string name="nav_personal">Personal</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home / Dashboard -->
+    <string name="home_custody_balance">CUSTODY BALANCE</string>
+    <string name="home_audited_daily">Audited Daily</string>
+    <string name="home_held_in_trust_one">Held in trust · %1$d student</string>
+    <string name="home_held_in_trust_other">Held in trust · %1$d students</string>
+    <string name="home_record_money">Record money</string>
+    <string name="home_disburse_return">Disburse / Return</string>
+    <string name="home_active_custody">Active Custody</string>
+    <string name="home_custody_account">Custody account</string>
+    <string name="home_balance_label">BALANCE</string>
+    <string name="home_recent_activity">Recent Ledger Activity</string>
+    <string name="home_error_load">Couldn\'t load dashboard. Try again.</string>
+    <string name="home_tags_summary">Tags summary</string>
+    <string name="home_summary_pdf">Summary report (PDF)</string>
+    <string name="home_pdf_error">Failed to generate PDF summary: %1$s</string>
+    <string name="home_personal_ledger">Personal ledger</string>
+    <string name="home_personal_open_count">%1$d open</string>
+    <string name="home_personal_all_clear">All clear</string>
+    <string name="home_personal_owed_to_you">Owed to you</string>
+    <string name="home_personal_reminder_owes_you"> · owes you</string>
+    <string name="home_personal_reminder_you_owe"> · you owe</string>
+    <string name="home_personal_open_action">Open personal ledger</string>
+
+    <!-- Students Roster -->
+    <string name="students_title">Students</string>
+    <string name="students_subtitle">%1$d enrolled · %2$d with funds</string>
+    <string name="students_section_all">All students</string>
+    <string name="students_add">Add student</string>
+    <string name="students_error_load">Couldn\'t load students. Try again.</string>
+    <string name="students_filter_all">All</string>
+    <string name="students_filter_with_balance">Held Funds</string>
+    <string name="students_filter_settled">Settled</string>
+    <string name="students_filter_overdrawn">Overdrawn</string>
+    <string name="students_filter_count">%1$s (%2$d)</string>
+    <string name="students_showing_of">Showing %1$d of %2$d students</string>
+    <string name="students_archive_title">Archive Student</string>
+    <string name="students_archive_message">%1$s still has %2$s held. Are you sure you want to archive?</string>
+    <string name="students_delete_title">Delete Student</string>
+    <string name="students_delete_message">Delete %1$s? All their transactions will also be deleted.</string>
+    <string name="students_delete_detail_message">Delete %1$s? All transactions will be removed.</string>
+    <string name="students_archived_snackbar">%1$s archived</string>
+    <string name="students_deleted_snackbar">%1$s deleted</string>
+
+    <!-- Student Detail -->
+    <string name="detail_fix_balance">Fix balance</string>
+    <string name="detail_statement_pdf">Payment statement (PDF)</string>
+    <string name="detail_archive_student">Archive student</string>
+    <string name="detail_delete_student">Delete student</string>
+    <string name="detail_void_title">Void Transaction</string>
+    <string name="detail_void_message">Void this %1$s of %2$s? It stops counting, but stays in the history.</string>
+    <string name="detail_voided_snackbar">Voided %1$s of %2$s</string>
+    <string name="detail_restore_title">Restore Transaction</string>
+    <string name="detail_restore_message">Restore this %1$s of %2$s? It will count again.</string>
+    <string name="detail_restored_snackbar">Transaction restored</string>
+    <string name="detail_logged_overlay">Logged for %1$s</string>
+    <string name="detail_logged_snackbar">Logged %1$s of %2$s%3$s</string>
+    <string name="detail_pdf_failed">Couldn\'t generate statement PDF. Try again.</string>
+    <string name="detail_pdf_failed_reason">Couldn\'t generate statement PDF: %1$s</string>
+    <string name="detail_not_found">Couldn\'t load student. Try again.</string>
+    <string name="detail_remaining_note">Given remaining balance</string>
+    <string name="detail_returned_snackbar">Logged returned of %1$s</string>
+
+    <!-- Add Transaction Sheet -->
+    <string name="tx_error_invalid_amount">Invalid amount.</string>
+    <string name="tx_error_zero_amount">Amount can\'t be zero.</string>
+    <string name="tx_error_missing_student">Please select a student first.</string>
+    <string name="tx_error_adjustment_reason">Reason is required for adjustments.</string>
+    <string name="tx_note_label_adjustment">Reason for adjustment (required)</string>
+    <string name="tx_note_label_optional">Note (optional)</string>
+    <string name="tx_note_hint_adjustment">Explain why this balance correction is made</string>
+    <string name="tx_note_hint_optional">e.g. exam fees, cash on campus</string>
+    <string name="tx_tag_label">Tag (optional, e.g. Exam, Picnic)</string>
+    <string name="tx_clear_tag">Clear tag</string>
+    <string name="tx_default_student">student</string>
+    <string name="tx_heading_received">Log received for %1$s</string>
+    <string name="tx_heading_returned">Log returned for %1$s</string>
+    <string name="tx_heading_student_returned">Log student returned for %1$s</string>
+    <string name="tx_heading_adjustment">Log adjustment for %1$s</string>
+    <string name="tx_submit_received">Log received</string>
+    <string name="tx_submit_returned">Log returned</string>
+    <string name="tx_submit_student_returned">Log student returned</string>
+    <string name="tx_submit_adjustment">Log adjustment</string>
+
+    <!-- Personal IOUs -->
+    <string name="personal_title">Personal IOUs</string>
+    <string name="personal_net_balance">Net balance</string>
+    <string name="personal_owed_to_you">Owed to you</string>
+    <string name="personal_show_active">Show active</string>
+    <string name="personal_show_archived">Show settled &amp; archived</string>
+    <string name="personal_add_iou">Add IOU</string>
+    <string name="personal_section_owes_me">People who owe you</string>
+    <string name="personal_section_i_owe">You owe</string>
+    <string name="personal_empty_archived_title">No settled or archived items</string>
+    <string name="personal_empty_active_title">Nothing to remember</string>
+    <string name="personal_empty_archived_body">Completed or archived loans will appear here.</string>
+    <string name="personal_empty_active_body">Add a personal loan or debt when you need to remember it.</string>
+    <string name="personal_error_load">Couldn\'t load IOUs. Try again.</string>
+    <string name="personal_saved_snackbar">IOU saved</string>
+    <string name="personal_repayment_snackbar">Repayment of %1$s logged</string>
+    <string name="personal_record_iou">Record Personal IOU</string>
+    <string name="personal_owes_you">Owes you</string>
+    <string name="personal_owes_you_subtitle">Someone owes you</string>
+    <string name="personal_you_owe">You owe</string>
+    <string name="personal_you_owe_subtitle">You owe someone</string>
+    <string name="personal_name_label">Person Name</string>
+    <string name="personal_name_hint">e.g. Rahul, Ahmed</string>
+    <string name="personal_name_required">Person name is required.</string>
+    <string name="personal_note_hint">e.g. Will return after salary, shared ride</string>
+    <string name="personal_due_date_empty">Set due date (optional)</string>
+    <string name="personal_due_date_set">Due: %1$s</string>
+    <string name="personal_clear_due_date">Clear due date</string>
+    <string name="personal_save_iou">Save IOU</string>
+    <string name="personal_save_error">Couldn\'t save IOU. Try again.</string>
+    <string name="personal_remaining_label">REMAINING</string>
+    <string name="personal_original_amount">Original: %1$s</string>
+    <string name="personal_repaid_amount">Repaid: %1$s</string>
+    <string name="personal_settled_chip">Settled</string>
+    <string name="personal_record_repayment">Record Repayment</string>
+    <string name="personal_repayment_exceeds">Repayment exceeds remaining %1$s</string>
+    <string name="personal_repayment_error">Couldn\'t save repayment. Try again.</string>
+    <string name="personal_archive_title">Archive IOU</string>
+    <string name="personal_archive_message">Archive IOU for %1$s?</string>
+    <string name="personal_share_iou">Share IOU</string>
+    <string name="personal_share_message">Hi %1$s, this is a reminder from DNledger.\n\n%1$s %2$s %3$s (original %4$s).</string>
+    <string name="personal_share_verb_owes_me">owes you</string>
+    <string name="personal_share_verb_i_owe">you owe</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_dark_mode">Dark Mode</string>
+    <string name="settings_dark_mode_on">On</string>
+    <string name="settings_dark_mode_off">Off</string>
+    <string name="settings_section_data">Data</string>
+    <string name="settings_data_caption">Includes students, transactions, and personal ledger.</string>
+    <string name="settings_export_title">Export backup</string>
+    <string name="settings_export_subtitle">CSV or JSON file</string>
+    <string name="settings_restore_title">Restore backup</string>
+    <string name="settings_restore_subtitle">JSON backup file</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_restoring">Restoring backup</string>
+    <string name="settings_preparing">Preparing backup</string>
+    <string name="settings_backup_shared">Backup shared</string>
+    <string name="settings_backup_share_failed">Couldn\'t share the backup file.</string>
+    <string name="settings_backup_create_failed">Couldn\'t create the backup file.</string>
+    <string name="settings_restore_read_failed">Couldn\'t read that file. Choose a JSON backup exported from DNledger.</string>
+    <string name="settings_restore_title_confirm">Restore backup?</string>
+    <string name="settings_restore_done">Backup restored</string>
+    <string name="settings_restore_failed">Couldn\'t restore the backup. Nothing was changed.</string>
+</resources>

@@ -1,0 +1,37 @@
+*.iml
+.gradle
+/.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+
+# Signing & environment files
+*.jks
+*.keystore
+*.p12
+keystore.properties
+.env
+.env.*
+
+# Build outputs & APKs
+/Apk files/
+/APKREL/
+*.apk
+*.aab
+
+# Local tooling, machine-specific build config, and reference artifacts
+/recovered_source/
+/.opencode/
+/apk.md
+/build-apk.sh
+
+# Local data / backup exports
+*.db
+*.sqlite
+*.sqlite3
+*.csv
