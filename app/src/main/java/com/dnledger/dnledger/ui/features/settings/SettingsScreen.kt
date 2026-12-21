@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -404,6 +405,7 @@ fun SettingsScreenContent(
                     state = state,
                     enabled = !isBusy,
                     onExport = onOpenExportOptions,
+                    onRestore = onPickRestoreFile,
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -425,29 +427,6 @@ fun SettingsScreenContent(
                         trailing = {
                             DnSwitch(checked = isDark)
                         },
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                SettingsSection(
-                    title = stringResource(R.string.settings_section_data),
-                    footer = stringResource(R.string.settings_data_caption),
-                ) {
-                    SettingsTile(
-                        icon = AppIcons.Download,
-                        tone = TileTone.GREEN,
-                        title = stringResource(R.string.settings_export_title),
-                        subtitle = stringResource(R.string.settings_export_subtitle),
-                        onTap = if (isBusy) null else onOpenExportOptions,
-                    )
-                    SettingsDivider()
-                    SettingsTile(
-                        icon = AppIcons.Upload,
-                        tone = TileTone.NEUTRAL,
-                        title = stringResource(R.string.settings_restore_title),
-                        subtitle = stringResource(R.string.settings_restore_subtitle),
-                        onTap = if (isBusy) null else onPickRestoreFile,
                     )
                 }
 
@@ -647,6 +626,7 @@ private fun BackupStatusCard(
     state: SettingsUiState,
     enabled: Boolean,
     onExport: () -> Unit,
+    onRestore: () -> Unit,
 ) {
     val palette = rememberSettingsPalette()
     val numberFormat = remember { NumberFormat.getIntegerInstance(Locale("en", "IN")) }
@@ -788,35 +768,82 @@ private fun BackupStatusCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Button(
-                onClick = onExport,
-                enabled = enabled,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.green,
-                    contentColor = palette.onGreen,
-                    disabledContainerColor = palette.neutralSoft,
-                    disabledContentColor = palette.muted,
-                ),
-                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = AppIcons.Download,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.settings_backup_cta),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = HankenGrotesk,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+                Button(
+                    onClick = onExport,
+                    enabled = enabled,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.green,
+                        contentColor = palette.onGreen,
+                        disabledContainerColor = palette.neutralSoft,
+                        disabledContentColor = palette.muted,
                     ),
-                )
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_backup_cta),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                    )
+                }
+
+                Button(
+                    onClick = onRestore,
+                    enabled = enabled,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    border = if (enabled) {
+                        BorderStroke(1.dp, palette.amber.copy(alpha = if (palette.isDark) 0.30f else 0.22f))
+                    } else {
+                        null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.amberSoft,
+                        contentColor = palette.amber,
+                        disabledContainerColor = palette.neutralSoft,
+                        disabledContentColor = palette.muted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Upload,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_backup_restore_cta),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                    )
+                }
             }
         }
     }
