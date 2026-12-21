@@ -28,27 +28,41 @@
     <string name="nav_settings">Settings</string>
 
     <!-- Home / Dashboard -->
-    <string name="home_custody_balance">CUSTODY BALANCE</string>
-    <string name="home_audited_daily">Audited Daily</string>
-    <string name="home_held_in_trust_one">Held in trust · %1$d student</string>
-    <string name="home_held_in_trust_other">Held in trust · %1$d students</string>
+    <string name="home_custody_balance">Custody balance</string>
+    <string name="home_audited_daily">Audited daily</string>
+    <string name="home_held_in_trust_one">Held in trust for %1$d student</string>
+    <string name="home_held_in_trust_other">Held in trust for %1$d students</string>
     <string name="home_record_money">Record money</string>
-    <string name="home_disburse_return">Disburse / Return</string>
-    <string name="home_active_custody">Active Custody</string>
+    <string name="home_disburse_return">Disburse</string>
+    <string name="home_active_custody">Active custody</string>
+    <string name="home_active_custody_count">Active custody · %1$d</string>
     <string name="home_custody_account">Custody account</string>
     <string name="home_balance_label">BALANCE</string>
-    <string name="home_recent_activity">Recent Ledger Activity</string>
+    <string name="home_pct_of_custody">%1$d%% of custody</string>
+    <string name="home_pct_less_than_one">&lt;1%% of custody</string>
+    <string name="home_overdrawn">Overdrawn</string>
+    <string name="home_recent_activity">Recent activity</string>
+    <string name="home_filter_activity">Filter activity</string>
+    <string name="home_filter_in">In</string>
+    <string name="home_filter_out">Out</string>
+    <string name="home_no_entries">No entries</string>
+    <string name="home_entry_count_one">1 entry</string>
+    <string name="home_entry_count_other">%1$d entries</string>
     <string name="home_error_load">Couldn\'t load dashboard. Try again.</string>
-    <string name="home_tags_summary">Tags summary</string>
-    <string name="home_summary_pdf">Summary report (PDF)</string>
+    <string name="home_tags_summary">Categories</string>
+    <string name="home_summary_pdf">Reports</string>
     <string name="home_pdf_error">Failed to generate PDF summary: %1$s</string>
     <string name="home_personal_ledger">Personal ledger</string>
+    <string name="home_personal_heading_open">Personal ledger · %1$d open</string>
+    <string name="home_personal_heading_clear">Personal ledger · all clear</string>
     <string name="home_personal_open_count">%1$d open</string>
     <string name="home_personal_all_clear">All clear</string>
     <string name="home_personal_owed_to_you">Owed to you</string>
-    <string name="home_personal_reminder_owes_you"> · owes you</string>
-    <string name="home_personal_reminder_you_owe"> · you owe</string>
+    <string name="home_personal_reminder_owes_you">owes you</string>
+    <string name="home_personal_reminder_you_owe">you owe</string>
+    <string name="home_personal_open_link">Open</string>
     <string name="home_personal_open_action">Open personal ledger</string>
+    <string name="home_voided">Voided</string>
 
     <!-- Students Roster -->
     <string name="students_title">Students</string>

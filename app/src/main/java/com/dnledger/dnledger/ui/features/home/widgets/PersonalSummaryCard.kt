@@ -1,26 +1,39 @@
 package com.dnledger.dnledger.ui.features.home.widgets
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,22 +41,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dnledger.dnledger.R
 import com.dnledger.dnledger.domain.model.PersonalDirection
 import com.dnledger.dnledger.domain.util.AppCurrency
 import com.dnledger.dnledger.ui.features.home.PersonalReminderItem
+import com.dnledger.dnledger.ui.features.home.rememberHomePalette
 import com.dnledger.dnledger.ui.icons.AppIcons
-import com.dnledger.dnledger.ui.theme.spacing
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
+import com.dnledger.dnledger.ui.util.rememberReduceMotion
+import java.util.Locale
 
 private const val MAX_VISIBLE_REMINDERS = 2
-private const val MIN_RATIO_SEGMENT_WEIGHT = 0.06f
+private const val MIN_RATIO_SEGMENT_WEIGHT = 0.04f
+private val PersonalBarEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
 @Composable
 fun PersonalSummaryCard(
@@ -53,192 +67,194 @@ fun PersonalSummaryCard(
     reminders: List<PersonalReminderItem>,
     onTap: (() -> Unit)?,
 ) {
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
-    val cardShape = RoundedCornerShape(spacing.radiusMd)
-    val hasActiveBalance = owesMeTotal > 0 || iOweTotal > 0
+    val palette = rememberHomePalette()
+    val cardShape = RoundedCornerShape(18.dp)
     val openCount = maxOf(personalCount, reminders.size)
-    val badgeText = if (hasActiveBalance && openCount > 0) {
-        stringResource(R.string.home_personal_open_count, openCount)
+    val hasActiveBalance = owesMeTotal > 0 || iOweTotal > 0
+    val headingText = if (hasActiveBalance && openCount > 0) {
+        stringResource(R.string.home_personal_heading_open, openCount)
     } else {
-        stringResource(R.string.home_personal_all_clear)
+        stringResource(R.string.home_personal_heading_clear)
     }
     val openActionLabel = stringResource(R.string.home_personal_open_action)
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = spacing.md, vertical = 8.dp)
-            .clip(cardShape)
-            .background(colorScheme.surface)
-            .border(
-                width = 1.dp,
-                color = colorScheme.outlineVariant,
-                shape = cardShape,
-            )
-            .then(
-                if (onTap != null) {
-                    Modifier.clickable(onClickLabel = openActionLabel, onClick = onTap)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = spacing.md, vertical = 16.dp),
+            .padding(horizontal = 16.dp)
+            .padding(top = 24.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Header row: icon + title + quiet status pill + chevron
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = AppIcons.Wallet,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.width(spacing.sm))
-                Text(
-                    text = stringResource(R.string.home_personal_ledger),
-                    modifier = Modifier.semantics { heading() },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        color = colorScheme.onSurface,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.1).sp,
-                    ),
-                )
-                Spacer(modifier = Modifier.width(spacing.sm))
-                Box(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = headingText.uppercase(Locale.ROOT),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = HankenGrotesk,
+                    color = palette.muted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.78.sp,
+                ),
+            )
+            if (onTap != null) {
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colorScheme.surfaceContainer)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClickLabel = openActionLabel, onClick = onTap)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = badgeText,
-                        maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
+                        text = stringResource(R.string.home_personal_open_link),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = HankenGrotesk,
+                            color = palette.green,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         ),
                     )
+                    Icon(
+                        imageVector = AppIcons.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = palette.green,
+                    )
                 }
-                Spacer(modifier = Modifier.weight(1f))
-                Icon(
-                    imageVector = AppIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant,
-                )
             }
+        }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Compact full-width inline balance strip
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(palette.surface)
+                .border(1.dp, palette.line, cardShape),
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .then(
+                        if (onTap != null) {
+                            Modifier.clickable(onClickLabel = openActionLabel, onClick = onTap)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BalanceInlineCell(
+                SplitBalanceColumn(
                     label = stringResource(R.string.home_personal_owed_to_you),
                     amountPaise = owesMeTotal,
-                    dotColor = colorScheme.tertiary,
-                    activeValueColor = colorScheme.tertiary,
+                    accentColor = palette.green,
+                    labelColor = palette.muted,
                     modifier = Modifier.weight(1f),
                 )
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .height(30.dp)
+                        .fillMaxHeight()
                         .width(1.dp)
-                        .background(colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        .background(palette.line),
                 )
-                BalanceInlineCell(
+                SplitBalanceColumn(
                     label = stringResource(R.string.personal_you_owe),
                     amountPaise = iOweTotal,
-                    dotColor = colorScheme.secondary,
-                    activeValueColor = colorScheme.secondary,
-                    modifier = Modifier.weight(1f),
+                    accentColor = palette.amber,
+                    labelColor = palette.muted,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 16.dp),
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Razor-thin proportional split bar
             ProportionalSplitBar(
                 owesMeTotal = owesMeTotal,
                 iOweTotal = iOweTotal,
-                owesMeColor = colorScheme.tertiary,
-                iOweColor = colorScheme.secondary,
-                emptyTrackColor = colorScheme.outlineVariant.copy(alpha = 0.45f),
+                owesMeColor = palette.green,
+                iOweColor = palette.amber,
+                emptyTrackColor = palette.shareTrack,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 16.dp),
             )
 
-            // Up to 2 compact reminder rows (matching DashboardViewModel.REMINDER_LIMIT)
             val visibleReminders = reminders.take(MAX_VISIBLE_REMINDERS)
-            if (visibleReminders.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
+            visibleReminders.forEach { reminder ->
                 HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    thickness = 1.dp,
+                    color = palette.line,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    visibleReminders.forEach { reminder ->
-                        PersonalReminderRow(reminder = reminder)
-                    }
-                }
+                PersonalReminderRow(
+                    reminder = reminder,
+                    onClick = onTap,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun BalanceInlineCell(
+private fun SplitBalanceColumn(
     label: String,
     amountPaise: Int,
-    dotColor: Color,
-    activeValueColor: Color,
+    accentColor: Color,
+    labelColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
-                    .background(dotColor),
+                    .background(accentColor),
             )
-            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = label,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    color = colorScheme.onSurfaceVariant,
+                    fontFamily = HankenGrotesk,
+                    color = labelColor,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
                 ),
             )
         }
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
+        BasicText(
             text = if (amountPaise > 0) AppCurrency.formatPaiseUnsigned(amountPaise) else "₹0",
             maxLines = 1,
-            softWrap = false,
             style = MaterialTheme.typography.titleMedium.copy(
-                color = if (amountPaise > 0) activeValueColor else colorScheme.onSurfaceVariant,
-                fontSize = 16.sp,
+                fontFamily = HankenGrotesk,
+                color = accentColor,
+                fontSize = 18.sp,
+                lineHeight = 23.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum",
+            ),
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = 13.sp,
+                maxFontSize = 18.sp,
+                stepSize = 0.5.sp,
             ),
         )
     }
@@ -251,61 +267,83 @@ private fun ProportionalSplitBar(
     owesMeColor: Color,
     iOweColor: Color,
     emptyTrackColor: Color,
+    modifier: Modifier = Modifier,
 ) {
-    val barShape = RoundedCornerShape(2.dp)
-    val owesMePositive = owesMeTotal.coerceAtLeast(0).toLong()
-    val iOwePositive = iOweTotal.coerceAtLeast(0).toLong()
+    val reduceMotion = rememberReduceMotion()
+    var settled by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(Unit) { settled = true }
+
+    val owesMePositive = owesMeTotal.coerceAtLeast(0).toFloat()
+    val iOwePositive = iOweTotal.coerceAtLeast(0).toFloat()
     val total = owesMePositive + iOwePositive
 
+    val targetInFraction = when {
+        total <= 0f -> 0f
+        iOwePositive <= 0f -> 1f
+        owesMePositive <= 0f -> 0f
+        else -> (owesMePositive / total).coerceIn(MIN_RATIO_SEGMENT_WEIGHT, 1f - MIN_RATIO_SEGMENT_WEIGHT)
+    }
+    val animatedInFraction by animateFloatAsState(
+        targetValue = if (settled) targetInFraction else 0.5f,
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else {
+            tween(durationMillis = 700, easing = PersonalBarEasing)
+        },
+        label = "personalSummaryBarIn",
+    )
+
+    val pillShape = RoundedCornerShape(99.dp)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(3.dp)
-            .clip(barShape),
+        modifier = modifier.height(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         when {
-            total <= 0L -> {
+            total <= 0f -> {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
-                        .background(emptyTrackColor, barShape),
+                        .clip(pillShape)
+                        .background(emptyTrackColor),
                 )
             }
 
-            iOwePositive == 0L -> {
+            iOwePositive <= 0f -> {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
-                        .background(owesMeColor, barShape),
+                        .clip(pillShape)
+                        .background(owesMeColor),
                 )
             }
 
-            owesMePositive == 0L -> {
+            owesMePositive <= 0f -> {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
-                        .background(iOweColor, barShape),
+                        .clip(pillShape)
+                        .background(iOweColor),
                 )
             }
 
             else -> {
-                val rawOwesMeRatio = (owesMePositive.toFloat() / total.toFloat())
-                    .coerceIn(MIN_RATIO_SEGMENT_WEIGHT, 1f - MIN_RATIO_SEGMENT_WEIGHT)
+                val clampedIn = animatedInFraction.coerceIn(MIN_RATIO_SEGMENT_WEIGHT, 1f - MIN_RATIO_SEGMENT_WEIGHT)
                 Box(
                     modifier = Modifier
-                        .weight(rawOwesMeRatio)
+                        .weight(clampedIn)
                         .fillMaxHeight()
-                        .background(owesMeColor, barShape),
+                        .clip(pillShape)
+                        .background(owesMeColor),
                 )
-                Spacer(modifier = Modifier.width(2.dp))
                 Box(
                     modifier = Modifier
-                        .weight(1f - rawOwesMeRatio)
+                        .weight((1f - clampedIn).coerceAtLeast(MIN_RATIO_SEGMENT_WEIGHT))
                         .fillMaxHeight()
-                        .background(iOweColor, barShape),
+                        .clip(pillShape)
+                        .background(iOweColor),
                 )
             }
         }
@@ -315,50 +353,62 @@ private fun ProportionalSplitBar(
 @Composable
 private fun PersonalReminderRow(
     reminder: PersonalReminderItem,
+    onClick: (() -> Unit)?,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberHomePalette()
     val isOwesMe = reminder.direction == PersonalDirection.OWES_ME
-    val directionSuffix = stringResource(
+    val directionLabel = stringResource(
         if (isOwesMe) R.string.home_personal_reminder_owes_you else R.string.home_personal_reminder_you_owe,
     )
+    val accent = if (isOwesMe) palette.green else palette.amber
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = buildAnnotatedString {
-                withStyle(
-                    SpanStyle(
-                        color = colorScheme.onSurface,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                ) {
-                    append(reminder.personName)
-                }
-                withStyle(
-                    SpanStyle(
-                        color = colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                ) {
-                    append(directionSuffix)
-                }
-            },
+        Row(
             modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.width(8.dp))
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = reminder.personName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = HankenGrotesk,
+                    color = palette.ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+            )
+            Text(
+                text = directionLabel,
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = HankenGrotesk,
+                    color = palette.muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+            )
+        }
         Text(
             text = AppCurrency.formatPaiseUnsigned(reminder.remainingPaise),
             maxLines = 1,
             softWrap = false,
-            style = MaterialTheme.typography.bodySmall.copy(
-                color = if (isOwesMe) colorScheme.tertiary else colorScheme.secondary,
-                fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = HankenGrotesk,
+                color = accent,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum",
             ),

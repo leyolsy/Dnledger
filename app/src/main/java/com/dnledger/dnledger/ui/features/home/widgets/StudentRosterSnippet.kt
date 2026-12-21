@@ -3,35 +3,37 @@ package com.dnledger.dnledger.ui.features.home.widgets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,225 +41,245 @@ import com.dnledger.dnledger.R
 import com.dnledger.dnledger.domain.model.PaiseBalance
 import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.util.AppCurrency
+import com.dnledger.dnledger.ui.features.home.rememberHomePalette
 import com.dnledger.dnledger.ui.icons.AppIcons
-import com.dnledger.dnledger.ui.theme.spacing
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun StudentRosterSnippet(
     students: List<Student>,
     balances: Map<String, PaiseBalance>,
+    totalStudentCount: Int = students.size,
     onViewAll: (() -> Unit)?,
     onStudentTap: (String) -> Unit,
 ) {
     if (students.isEmpty()) return
 
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberHomePalette()
+    val listState = rememberLazyListState()
+    val snapBehavior = rememberSnapFlingBehavior(lazyListState = listState)
+
+    val positiveCustodyTotal = remember(balances) {
+        balances.values.filter { it.paise > 0 }.sumOf { it.paise.toLong() }.toFloat()
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(top = 24.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = spacing.md)
-                .padding(top = 12.dp, bottom = 4.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.home_active_custody),
-                    modifier = Modifier.semantics { heading() },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.2).sp,
-                        color = colorScheme.onSurface,
-                    ),
-                )
-                Box(
+            Text(
+                text = stringResource(R.string.home_active_custody_count, totalStudentCount)
+                    .uppercase(Locale.ROOT),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = HankenGrotesk,
+                    color = palette.muted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.78.sp,
+                ),
+            )
+            if (onViewAll != null) {
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colorScheme.surfaceContainer)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onViewAll)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = students.size.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                        text = stringResource(R.string.action_view_all),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = HankenGrotesk,
+                            color = palette.green,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
                         ),
+                    )
+                    Icon(
+                        imageVector = AppIcons.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = palette.green,
                     )
                 }
             }
-
-            Row(
-                modifier = Modifier
-                    .heightIn(min = spacing.minTouchTarget)
-                    .clip(RoundedCornerShape(spacing.xs))
-                    .clickable { onViewAll?.invoke() }
-                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.action_view_all),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                )
-                Icon(
-                    imageVector = AppIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = colorScheme.onSurfaceVariant,
-                )
-            }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cardWidth = (maxWidth * 0.72f).coerceIn(236.dp, 310.dp)
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(students, key = { it.id }) { student ->
-                val balancePaise = balances[student.id]?.paise ?: 0
-                val initials = safeInitials(student.name)
+            LazyRow(
+                state = listState,
+                flingBehavior = snapBehavior,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(students, key = { it.id }) { student ->
+                    val balancePaise = balances[student.id]?.paise ?: 0
+                    val shareFraction = if (balancePaise > 0 && positiveCustodyTotal > 0f) {
+                        (balancePaise.toFloat() / positiveCustodyTotal).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val sharePct = shareFraction * 100f
+                    val balanceText = if (balancePaise < 0) {
+                        AppCurrency.formatPaise(balancePaise)
+                    } else {
+                        AppCurrency.formatPaiseUnsigned(balancePaise)
+                    }
+                    val shareLabel = when {
+                        balancePaise < 0 -> stringResource(R.string.home_overdrawn)
+                        balancePaise == 0 -> stringResource(R.string.home_pct_of_custody, 0)
+                        sharePct < 1f -> stringResource(R.string.home_pct_less_than_one)
+                        else -> stringResource(R.string.home_pct_of_custody, sharePct.roundToInt())
+                    }
+                    val balanceColor = when {
+                        balancePaise < 0 -> palette.danger
+                        balancePaise > 0 -> palette.green
+                        else -> palette.muted
+                    }
+                    val barColor = if (balancePaise < 0) palette.danger else palette.green
+                    val barFillWidth = when {
+                        balancePaise > 0 -> shareFraction.coerceAtLeast(0.02f)
+                        else -> 0f
+                    }
 
-                val cardShape = RoundedCornerShape(spacing.radiusMd)
-                Box(
-                    modifier = Modifier
-                        .widthIn(min = 168.dp, max = 220.dp)
-                        .clip(cardShape)
-                        .background(colorScheme.surface)
-                        .border(
-                            width = 1.dp,
-                            color = colorScheme.outlineVariant,
-                            shape = cardShape,
-                        )
-                        .clickable { onStudentTap(student.id) }
-                        .padding(14.dp),
-                ) {
-                    Column {
+                    val cardShape = RoundedCornerShape(18.dp)
+                    val a11yLabel = "${student.name}, balance $balanceText"
+
+                    Column(
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .clip(cardShape)
+                            .background(palette.surface)
+                            .border(1.dp, palette.line, cardShape)
+                            .clickable { onStudentTap(student.id) }
+                            .semantics { contentDescription = a11yLabel }
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(colorScheme.surfaceContainerLow)
-                                    .border(
-                                        width = 0.5.dp,
-                                        color = colorScheme.outlineVariant,
-                                        shape = RoundedCornerShape(9.dp),
-                                    ),
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(palette.greenSoft),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = initials,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = colorScheme.onSurface,
-                                        fontSize = 12.sp,
+                                    text = safeInitial(student.name),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.green,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = student.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.ink,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                )
+                                Text(
+                                    text = if (student.phone.isNullOrBlank()) "—" else student.phone,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.muted,
+                                        fontSize = 12.sp,
+                                        fontFeatureSettings = "tnum",
                                     ),
                                 )
                             }
                             Icon(
                                 imageVector = AppIcons.ChevronRight,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(18.dp),
+                                tint = palette.chevron,
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Text(
-                            text = student.name,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        )
-
-                        Text(
-                            text = if (student.phone.isNullOrBlank()) {
-                                stringResource(R.string.home_custody_account)
-                            } else {
-                                student.phone
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                            ),
-                        )
-
-                        Spacer(modifier = Modifier.height(spacing.sm))
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        )
-                        Spacer(modifier = Modifier.height(spacing.sm))
-
-                        val balanceColor = when {
-                            balancePaise < 0 -> colorScheme.error
-                            balancePaise > 0 -> colorScheme.tertiary
-                            else -> colorScheme.onSurfaceVariant
-                        }
-                        val balanceText = if (balancePaise < 0) {
-                            AppCurrency.formatPaise(balancePaise)
-                        } else {
-                            AppCurrency.formatPaiseUnsigned(balancePaise)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(palette.shareTrack),
                         ) {
-                            Text(
-                                text = stringResource(R.string.home_balance_label),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = colorScheme.onSurfaceVariant,
-                                    fontSize = 9.sp,
-                                    letterSpacing = 1.sp,
-                                ),
+                            if (barFillWidth > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(barFillWidth)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(barColor),
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = palette.line,
                             )
-                            Text(
-                                text = balanceText,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.End,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = balanceColor,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Text(
+                                    text = shareLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.muted,
+                                        fontSize = 12.sp,
+                                    ),
+                                )
+                                Text(
+                                    text = balanceText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = balanceColor,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -266,21 +288,9 @@ fun StudentRosterSnippet(
     }
 }
 
-private fun safeInitials(name: String): String {
-    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-    val letterInitials = parts.mapNotNull { part ->
-        var idx = 0
-        while (idx < part.length) {
-            val cp = part.codePointAt(idx)
-            if (Character.isLetterOrDigit(cp)) {
-                return@mapNotNull String(Character.toChars(cp)).uppercase(Locale.ROOT)
-            }
-            idx += Character.charCount(cp)
-        }
-        null
-    }.take(2)
-    if (letterInitials.isNotEmpty()) return letterInitials.joinToString("")
-    val first = parts.firstOrNull() ?: return "S"
-    val cp = first.codePointAt(0)
-    return String(Character.toChars(cp)).ifEmpty { "S" }
+private fun safeInitial(name: String): String {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return "S"
+    val cp = trimmed.codePointAt(0)
+    return String(Character.toChars(cp)).uppercase(Locale.ROOT)
 }

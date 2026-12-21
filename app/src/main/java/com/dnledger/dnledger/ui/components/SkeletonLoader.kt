@@ -141,35 +141,62 @@ fun DashboardSkeleton(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(spacing.md),
+            .padding(horizontal = spacing.md, vertical = 8.dp),
     ) {
         SkeletonLoader(
             modifier = Modifier
-                .width(120.dp)
-                .height(20.dp),
+                .fillMaxWidth()
+                .height(216.dp),
+            borderRadius = 22.dp,
         )
-        Spacer(modifier = Modifier.height(spacing.md))
+        Spacer(modifier = Modifier.height(24.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            SkeletonLoader(
+                modifier = Modifier
+                    .width(150.dp)
+                    .height(14.dp),
+            )
+            SkeletonLoader(
+                modifier = Modifier
+                    .width(52.dp)
+                    .height(14.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
         SkeletonLoader(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(180.dp),
-            borderRadius = spacing.radiusMd,
+                .height(146.dp),
+            borderRadius = 18.dp,
         )
-        Spacer(modifier = Modifier.height(spacing.lg))
+        Spacer(modifier = Modifier.height(24.dp))
         SkeletonLoader(
             modifier = Modifier
-                .width(140.dp)
-                .height(20.dp),
+                .width(136.dp)
+                .height(14.dp),
         )
-        Spacer(modifier = Modifier.height(spacing.md))
-        repeat(3) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             SkeletonLoader(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                borderRadius = spacing.radiusMd,
+                    .weight(1f)
+                    .height(126.dp),
+                borderRadius = 18.dp,
             )
-            Spacer(modifier = Modifier.height(spacing.sm))
+            SkeletonLoader(
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(126.dp),
+                borderRadius = 18.dp,
+            )
         }
     }
 }

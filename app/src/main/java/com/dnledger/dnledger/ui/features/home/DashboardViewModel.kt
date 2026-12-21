@@ -164,9 +164,11 @@ class DashboardViewModel(
         val reminders = mutableListOf<PersonalReminderItem>()
         var owesMe = 0
         var iOwe = 0
+        var openCount = 0
         for (item in personal.items) {
             val rem = personal.remaining[item.id] ?: 0
             if (rem > 0) {
+                openCount++
                 if (item.direction == PersonalDirection.OWES_ME) {
                     owesMe += rem
                 } else {
@@ -195,7 +197,7 @@ class DashboardViewModel(
             personalCashOnHand = cash,
             owesMeTotal = owesMe,
             iOweTotal = iOwe,
-            personalCount = personal.items.size,
+            personalCount = openCount,
             studentNames = students.associate { it.id to it.name },
             isLoading = false,
             errorMessage = null,
@@ -203,8 +205,8 @@ class DashboardViewModel(
     }
 
     private companion object {
-        const val RECENT_LIMIT = 10
-        const val TOP_STUDENTS_LIMIT = 4
+        const val RECENT_LIMIT = 15
+        const val TOP_STUDENTS_LIMIT = 6
         const val REMINDER_LIMIT = 2
         const val KEY_PERSONAL_CASH_ON_HAND_PAISE = "personalCashOnHandPaise"
     }
