@@ -82,4 +82,6 @@ class PersonalRepository(
     suspend fun archive(id: String) {
         dao.archive(id)
     }
+
+    fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()
 }

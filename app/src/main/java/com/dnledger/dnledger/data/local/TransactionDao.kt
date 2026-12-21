@@ -99,6 +99,9 @@ interface TransactionDao {
     )
     suspend fun getTagSummaries(): List<TagSummary>
 
+    @Query("SELECT COUNT(*) FROM transactions")
+    fun observeTotalCount(): Flow<Int>
+
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()
 }

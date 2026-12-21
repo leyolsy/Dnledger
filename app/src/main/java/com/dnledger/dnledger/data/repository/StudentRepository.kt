@@ -46,6 +46,8 @@ class StudentRepository(
 
     fun observeAll(): Flow<List<Student>> = dao.observeAll(activeOnly = true)
 
+    fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()
+
     suspend fun getByPhone(phone: String): Student? = dao.getByPhone(phone)
 
     suspend fun update(student: Student) {

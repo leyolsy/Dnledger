@@ -82,6 +82,9 @@ interface StudentDao {
     @Query("DELETE FROM students WHERE id = :id")
     suspend fun delete(id: String)
 
+    @Query("SELECT COUNT(*) FROM students")
+    fun observeTotalCount(): Flow<Int>
+
     @Query("DELETE FROM students")
     suspend fun deleteAll()
 }

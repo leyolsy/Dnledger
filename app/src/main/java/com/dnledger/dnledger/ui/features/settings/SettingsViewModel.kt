@@ -27,6 +27,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,6 +64,14 @@ sealed interface UpdateDownloadState {
             }
         val percent: Int?
             get() = fraction?.let { (it * 100f).toInt().coerceIn(0, 100) }
+        val isVerifying: Boolean
+            get() = totalBytes > 0L && downloadedBytes >= totalBytes
+        val etaSeconds: Long?
+            get() = if (totalBytes > downloadedBytes && speedBytesPerSec > 0L) {
+                ((totalBytes - downloadedBytes) / speedBytesPerSec).coerceAtLeast(1L)
+            } else {
+                null
+            }
     }
     data class ReadyToInstall(val apkFile: File) : UpdateDownloadState
     data class Failed(
@@ -75,12 +85,24 @@ data class SettingsUiState(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val isLoading: Boolean = false,
     val version: String = "",
+    val studentCount: Int = 0,
+    val transactionCount: Int = 0,
+    val personalItemCount: Int = 0,
+    val lastBackupAtMs: Long? = null,
+    val lastBackupFormat: String? = null,
+    val lastUpdateCheckAtMs: Long? = null,
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
     val downloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     val showUpdateSheet: Boolean = false,
 ) {
     val versionName: String
         get() = UpdateCheckService.normalizeVersion(version)
+
+    val versionCode: String
+        get() = version.substringAfter("+", missingDelimiterValue = "").trim()
+
+    val totalRecordCount: Int
+        get() = studentCount + transactionCount + personalItemCount
 }
 
 class SettingsViewModel(
@@ -102,16 +124,53 @@ class SettingsViewModel(
     init {
         try {
             val isDark = prefs.getBoolean(KEY_DARK_MODE, false)
+            val lastBackup = prefs.getLong(KEY_LAST_BACKUP_AT_MS, 0L).takeIf { it > 0L }
+            val lastBackupFormat = prefs.getString(KEY_LAST_BACKUP_FORMAT, null)
+            val lastUpdateCheck = prefs.getLong(KEY_LAST_UPDATE_CHECK_AT_MS, 0L).takeIf { it > 0L }
             mutableState.value = SettingsUiState(
                 themeMode = if (isDark) AppThemeMode.DARK else AppThemeMode.LIGHT,
                 isLoading = false,
                 version = readVersion(appContext),
+                lastBackupAtMs = lastBackup,
+                lastBackupFormat = lastBackupFormat,
+                lastUpdateCheckAtMs = lastUpdateCheck,
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             AppLogger.debug("Settings load failed, keeping defaults", error = e)
             mutableState.value = SettingsUiState(isLoading = false)
+        }
+
+        observeRecordCounts()
+    }
+
+    private fun observeRecordCounts() {
+        val studentRepo = studentRepository ?: return
+        val txRepo = transactionRepository ?: return
+        val personalRepo = personalRepository ?: return
+
+        viewModelScope.launch {
+            combine(
+                studentRepo.observeTotalCount(),
+                txRepo.observeTotalCount(),
+                personalRepo.observeTotalCount(),
+            ) { students, transactions, personal ->
+                Triple(students, transactions, personal)
+            }
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    AppLogger.debug("Settings record counts failed", error = e)
+                }
+                .collect { (students, transactions, personal) ->
+                    mutableState.update { prev ->
+                        prev.copy(
+                            studentCount = students,
+                            transactionCount = transactions,
+                            personalItemCount = personal,
+                        )
+                    }
+                }
         }
     }
 
@@ -135,6 +194,8 @@ class SettingsViewModel(
             try {
                 when (val result = UpdateCheckService.checkForUpdates(currentVersionName)) {
                     is UpdateCheckResult.UpdateAvailable -> {
+                        val checkedAt = System.currentTimeMillis()
+                        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_AT_MS, checkedAt).apply()
                         mutableState.update { prev ->
                             val keepDownload = prev.updateState is UpdateCheckState.UpdateAvailable &&
                                 prev.updateState.info.latestVersion == result.info.latestVersion &&
@@ -142,26 +203,33 @@ class SettingsViewModel(
                             prev.copy(
                                 updateState = UpdateCheckState.UpdateAvailable(result.info),
                                 downloadState = if (keepDownload) prev.downloadState else UpdateDownloadState.Idle,
+                                lastUpdateCheckAtMs = checkedAt,
                                 showUpdateSheet = true,
                             )
                         }
                     }
 
                     is UpdateCheckResult.UpToDate -> {
+                        val checkedAt = System.currentTimeMillis()
+                        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_AT_MS, checkedAt).apply()
                         mutableState.update {
                             it.copy(
                                 updateState = UpdateCheckState.UpToDate(result.currentVersion),
                                 downloadState = UpdateDownloadState.Idle,
+                                lastUpdateCheckAtMs = checkedAt,
                                 showUpdateSheet = false,
                             )
                         }
                     }
 
                     UpdateCheckResult.NoReleases -> {
+                        val checkedAt = System.currentTimeMillis()
+                        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_AT_MS, checkedAt).apply()
                         mutableState.update {
                             it.copy(
                                 updateState = UpdateCheckState.NoReleases,
                                 downloadState = UpdateDownloadState.Idle,
+                                lastUpdateCheckAtMs = checkedAt,
                                 showUpdateSheet = false,
                             )
                         }
@@ -286,7 +354,7 @@ class SettingsViewModel(
             val studentRepo = checkNotNull(studentRepository) { "StudentRepository not provided" }
             val txRepo = checkNotNull(transactionRepository) { "TransactionRepository not provided" }
             val personalRepo = checkNotNull(personalRepository) { "PersonalRepository not provided" }
-            when (format) {
+            val ok = when (format) {
                 ExportFormat.CSV -> ShareService.exportCsv(
                     context = context,
                     studentRepo = studentRepo,
@@ -301,6 +369,21 @@ class SettingsViewModel(
                     personalRepo = personalRepo,
                 )
             }
+            if (ok) {
+                val exportedAt = System.currentTimeMillis()
+                val formatName = format.name
+                prefs.edit()
+                    .putLong(KEY_LAST_BACKUP_AT_MS, exportedAt)
+                    .putString(KEY_LAST_BACKUP_FORMAT, formatName)
+                    .apply()
+                mutableState.update {
+                    it.copy(
+                        lastBackupAtMs = exportedAt,
+                        lastBackupFormat = formatName,
+                    )
+                }
+            }
+            ok
         }
 
     suspend fun parseBackup(json: String): BackupPreview =
@@ -341,5 +424,8 @@ class SettingsViewModel(
 
     private companion object {
         const val KEY_DARK_MODE = "darkMode"
+        const val KEY_LAST_BACKUP_AT_MS = "lastBackupAtMs"
+        const val KEY_LAST_BACKUP_FORMAT = "lastBackupFormat"
+        const val KEY_LAST_UPDATE_CHECK_AT_MS = "lastUpdateCheckAtMs"
     }
 }

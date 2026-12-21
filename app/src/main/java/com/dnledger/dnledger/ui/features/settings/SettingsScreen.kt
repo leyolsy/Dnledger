@@ -7,41 +7,51 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +77,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -76,17 +88,24 @@ import com.dnledger.dnledger.AppContainer
 import com.dnledger.dnledger.R
 import com.dnledger.dnledger.data.repository.BackupPreview
 import com.dnledger.dnledger.data.service.AppUpdateDownloader
+import com.dnledger.dnledger.data.service.AppUpdateInfo
 import com.dnledger.dnledger.ui.components.rememberConfirmDialog
 import com.dnledger.dnledger.ui.feedback.showInstant
 import com.dnledger.dnledger.ui.icons.AppIcons
-import com.dnledger.dnledger.ui.theme.Newsreader
+import com.dnledger.dnledger.ui.theme.DNledgerTheme
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import com.dnledger.dnledger.ui.theme.spacing
+import com.dnledger.dnledger.ui.util.rememberReduceMotion
 import java.io.File
+import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val BACKUP_OVERDUE_DAYS = 7L
 
 @Composable
 fun SettingsScreen(
@@ -109,6 +128,7 @@ fun SettingsScreen(
     fun installDownloadedApk(apkFile: File) {
         if (!AppUpdateDownloader.canInstallPackages(context)) {
             canInstallPackages = false
+            container.settingsViewModel.openUpdateSheet()
             return
         }
         val launched = AppUpdateDownloader.launchPackageInstaller(context, apkFile)
@@ -294,6 +314,17 @@ fun SettingsScreen(
                 container.settingsViewModel.checkForUpdates()
             }
         },
+        onInstallReadyUpdate = {
+            val ready = state.downloadState as? UpdateDownloadState.ReadyToInstall
+            if (ready != null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                installDownloadedApk(ready.apkFile)
+            }
+        },
+        onCancelDownload = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            container.settingsViewModel.cancelUpdateDownload()
+        },
     )
 }
 
@@ -320,7 +351,17 @@ internal fun restoreDialogMessage(backup: BackupPreview): String {
         "${backup.repayments.size} repayments"
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun formatRelativeDay(timestampMs: Long): String {
+    val nowMs = System.currentTimeMillis()
+    val diffDays = TimeUnit.MILLISECONDS.toDays((nowMs - timestampMs).coerceAtLeast(0L))
+    return when {
+        diffDays == 0L -> stringResource(R.string.settings_backup_today)
+        diffDays == 1L -> stringResource(R.string.settings_backup_yesterday)
+        else -> stringResource(R.string.settings_backup_days_ago, diffDays.toInt())
+    }
+}
+
 @Composable
 fun SettingsScreenContent(
     state: SettingsUiState,
@@ -330,54 +371,49 @@ fun SettingsScreenContent(
     onOpenExportOptions: () -> Unit,
     onPickRestoreFile: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onInstallReadyUpdate: () -> Unit = {},
+    onCancelDownload: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsPalette()
     val isBusy = isExporting || isRestoring
 
     Scaffold(
         modifier = modifier,
-        containerColor = colorScheme.background,
+        containerColor = palette.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colorScheme.background,
-                    scrolledContainerColor = colorScheme.background,
-                ),
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = Newsreader,
-                            fontSize = 28.sp,
-                            lineHeight = 34.sp,
-                            fontWeight = FontWeight.Normal,
-                            letterSpacing = (-0.3).sp,
-                            color = colorScheme.onSurface,
-                        ),
-                    )
-                },
-            )
+            SettingsTopBar(versionName = state.versionName)
         },
     ) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(palette.background)
                 .padding(padding),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    .padding(horizontal = 16.dp),
             ) {
+                Spacer(modifier = Modifier.height(4.dp))
+
+                BackupStatusCard(
+                    state = state,
+                    enabled = !isBusy,
+                    onExport = onOpenExportOptions,
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
                 SettingsSection(title = stringResource(R.string.settings_section_appearance)) {
                     val isDark = state.themeMode == AppThemeMode.DARK
-                    val darkModeLabel = stringResource(R.string.settings_dark_mode)
                     SettingsTile(
                         icon = AppIcons.Moon,
-                        title = darkModeLabel,
+                        tone = TileTone.NEUTRAL,
+                        title = stringResource(R.string.settings_dark_mode),
                         subtitle = stringResource(
                             if (isDark) R.string.settings_dark_mode_on else R.string.settings_dark_mode_off,
                         ),
@@ -387,73 +423,93 @@ fun SettingsScreenContent(
                             onValueChange = { onToggleDarkMode() },
                         ),
                         trailing = {
-                            Switch(
-                                checked = isDark,
-                                onCheckedChange = null,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colorScheme.onPrimary,
-                                    checkedTrackColor = colorScheme.primary,
-                                    checkedBorderColor = colorScheme.primary,
-                                    uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = colorScheme.outlineVariant,
-                                    uncheckedBorderColor = colorScheme.outlineVariant,
-                                ),
-                            )
+                            DnSwitch(checked = isDark)
                         },
                     )
                 }
-                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Spacer(modifier = Modifier.height(24.dp))
+
                 SettingsSection(
                     title = stringResource(R.string.settings_section_data),
                     footer = stringResource(R.string.settings_data_caption),
                 ) {
                     SettingsTile(
                         icon = AppIcons.Download,
+                        tone = TileTone.GREEN,
                         title = stringResource(R.string.settings_export_title),
                         subtitle = stringResource(R.string.settings_export_subtitle),
-                        accentIcon = true,
                         onTap = if (isBusy) null else onOpenExportOptions,
                     )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 68.dp),
-                        thickness = 1.dp,
-                        color = colorScheme.outlineVariant.copy(alpha = 0.55f),
-                    )
+                    SettingsDivider()
                     SettingsTile(
                         icon = AppIcons.Upload,
+                        tone = TileTone.NEUTRAL,
                         title = stringResource(R.string.settings_restore_title),
                         subtitle = stringResource(R.string.settings_restore_subtitle),
                         onTap = if (isBusy) null else onPickRestoreFile,
                     )
                 }
-                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Spacer(modifier = Modifier.height(24.dp))
+
                 SettingsSection(title = stringResource(R.string.settings_section_about)) {
-                    val version = state.version.ifEmpty { "…" }
+                    val versionLabel = if (state.versionName.isNotEmpty()) {
+                        "v${state.versionName}"
+                    } else {
+                        "…"
+                    }
+                    val versionBuild = state.versionCode.takeIf { it.isNotEmpty() }
                     SettingsTile(
                         icon = AppIcons.Info,
+                        tone = TileTone.NEUTRAL,
                         title = stringResource(R.string.settings_version),
                         trailing = {
-                            Text(
-                                text = version,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = colorScheme.onSurfaceVariant,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (versionBuild != null) {
+                                    Text(
+                                        text = versionBuild,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = HankenGrotesk,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = palette.muted,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(palette.neutralSoft)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                                Text(
+                                    text = versionLabel,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = HankenGrotesk,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.muted,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                )
+                            }
                         },
                     )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 68.dp),
-                        thickness = 1.dp,
-                        color = colorScheme.outlineVariant.copy(alpha = 0.55f),
-                    )
-                    CheckForUpdatesTile(
+                    SettingsDivider()
+                    UpdatesRow(
                         updateState = state.updateState,
                         downloadState = state.downloadState,
+                        lastUpdateCheckAtMs = state.lastUpdateCheckAtMs,
                         enabled = !isBusy && state.updateState !is UpdateCheckState.Checking,
                         onTap = onCheckForUpdates,
+                        onInstall = onInstallReadyUpdate,
+                        onCancelDownload = onCancelDownload,
                     )
                 }
+
                 Spacer(modifier = Modifier.height(spacing.bottomNavContentClearance))
             }
 
@@ -461,28 +517,36 @@ fun SettingsScreenContent(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(colorScheme.scrim.copy(alpha = 0.3f)),
+                        .background(Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.25f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val cardShape = RoundedCornerShape(spacing.radiusMd)
-                    Box(
-                        modifier = Modifier
-                            .clip(cardShape)
-                            .background(colorScheme.surface)
-                            .border(1.dp, colorScheme.outlineVariant, cardShape)
-                            .padding(spacing.lg),
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.surface,
+                        border = BorderStroke(1.dp, palette.line),
+                        tonalElevation = 0.dp,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,
+                                color = palette.green,
+                                trackColor = palette.greenSoft,
                             )
-                            Spacer(modifier = Modifier.width(spacing.md))
+                            Spacer(modifier = Modifier.width(14.dp))
                             Text(
                                 text = stringResource(
                                     if (isRestoring) R.string.settings_restoring else R.string.settings_preparing,
                                 ),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = HankenGrotesk,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.ink,
+                                ),
                             )
                         }
                     }
@@ -493,73 +557,430 @@ fun SettingsScreenContent(
 }
 
 @Composable
-private fun CheckForUpdatesTile(
+private fun SettingsTopBar(
+    versionName: String,
+) {
+    val palette = rememberSettingsPalette()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.background)
+            .statusBarsPadding()
+            .padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_title),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = HankenGrotesk,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.72).sp,
+                    color = palette.ink,
+                ),
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (versionName.isNotEmpty()) {
+                    stringResource(R.string.settings_header_subtitle, versionName)
+                } else {
+                    stringResource(R.string.settings_header_subtitle_plain)
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = HankenGrotesk,
+                    fontSize = 12.sp,
+                    color = palette.muted,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+        }
+    }
+}
+
+private enum class TileTone {
+    GREEN,
+    AMBER,
+    NEUTRAL,
+    DANGER,
+}
+
+@Composable
+private fun StatusToneTile(
+    icon: ImageVector,
+    tone: TileTone,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberSettingsPalette()
+    val (bg, fg) = when (tone) {
+        TileTone.GREEN -> palette.greenSoft to palette.green
+        TileTone.AMBER -> palette.amberSoft to palette.amber
+        TileTone.NEUTRAL -> palette.neutralSoft to palette.ink
+        TileTone.DANGER -> palette.dangerSoft to palette.danger
+    }
+
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = fg,
+        )
+    }
+}
+
+@Composable
+private fun BackupStatusCard(
+    state: SettingsUiState,
+    enabled: Boolean,
+    onExport: () -> Unit,
+) {
+    val palette = rememberSettingsPalette()
+    val numberFormat = remember { NumberFormat.getIntegerInstance(Locale("en", "IN")) }
+    val lastBackupMs = state.lastBackupAtMs
+    val hasRecords = state.totalRecordCount > 0
+    val daysSinceBackup = lastBackupMs?.let {
+        TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - it).coerceAtLeast(0L))
+    }
+
+    val (tone, icon, title, subtitle) = when {
+        lastBackupMs != null && daysSinceBackup != null && daysSinceBackup < BACKUP_OVERDUE_DAYS -> {
+            val rel = formatRelativeDay(lastBackupMs)
+            val sub = if (!state.lastBackupFormat.isNullOrBlank()) {
+                stringResource(R.string.settings_backup_status_last, rel, state.lastBackupFormat)
+            } else {
+                stringResource(R.string.settings_backup_status_last_plain, rel)
+            }
+            Quad(
+                TileTone.GREEN,
+                AppIcons.ShieldCheck,
+                stringResource(R.string.settings_backup_status_ok_title),
+                sub,
+            )
+        }
+
+        lastBackupMs != null && daysSinceBackup != null -> {
+            val rel = formatRelativeDay(lastBackupMs)
+            val sub = if (!state.lastBackupFormat.isNullOrBlank()) {
+                stringResource(R.string.settings_backup_status_last, rel, state.lastBackupFormat)
+            } else {
+                stringResource(R.string.settings_backup_status_last_plain, rel)
+            }
+            Quad(
+                TileTone.AMBER,
+                AppIcons.TriangleAlert,
+                stringResource(R.string.settings_backup_status_overdue_title),
+                sub,
+            )
+        }
+
+        !hasRecords -> {
+            Quad(
+                TileTone.NEUTRAL,
+                AppIcons.ShieldCheck,
+                stringResource(R.string.settings_backup_status_empty_title),
+                stringResource(R.string.settings_backup_status_empty_subtitle),
+            )
+        }
+
+        else -> {
+            Quad(
+                TileTone.AMBER,
+                AppIcons.TriangleAlert,
+                stringResource(R.string.settings_backup_status_none_title),
+                stringResource(R.string.settings_backup_status_none_subtitle),
+            )
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.line),
+        tonalElevation = 0.dp,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusToneTile(icon = icon, tone = tone)
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink,
+                        ),
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 12.sp,
+                            color = palette.muted,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(thickness = 1.dp, color = palette.line)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CountStripItem(
+                    count = numberFormat.format(state.studentCount),
+                    label = stringResource(R.string.settings_backup_count_students),
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight(0.85f)
+                        .width(1.dp)
+                        .background(palette.line),
+                )
+                CountStripItem(
+                    count = numberFormat.format(state.transactionCount),
+                    label = stringResource(R.string.settings_backup_count_entries),
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight(0.85f)
+                        .width(1.dp)
+                        .background(palette.line),
+                )
+                CountStripItem(
+                    count = numberFormat.format(state.personalItemCount),
+                    label = stringResource(R.string.settings_backup_count_personal),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = onExport,
+                enabled = enabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.green,
+                    contentColor = palette.onGreen,
+                    disabledContainerColor = palette.neutralSoft,
+                    disabledContentColor = palette.muted,
+                ),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+            ) {
+                Icon(
+                    imageVector = AppIcons.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_backup_cta),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = HankenGrotesk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountStripItem(
+    count: String,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberSettingsPalette()
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = count,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = HankenGrotesk,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.36).sp,
+                color = palette.ink,
+                fontFeatureSettings = "tnum",
+            ),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = HankenGrotesk,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.muted,
+            ),
+        )
+    }
+}
+
+private data class Quad<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D,
+)
+
+@Composable
+private fun DnSwitch(
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberSettingsPalette()
+    val reduceMotion = rememberReduceMotion()
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) palette.green else palette.line,
+        animationSpec = if (reduceMotion) snap() else tween(200),
+        label = "dnSwitchTrack",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 18.dp else 0.dp,
+        animationSpec = if (reduceMotion) snap() else tween(200, easing = EaseOutCubic),
+        label = "dnSwitchThumb",
+    )
+
+    Box(
+        modifier = modifier
+            .size(width = 46.dp, height = 28.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(trackColor)
+            .padding(3.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(palette.surface),
+        )
+    }
+}
+
+@Composable
+private fun UpdatesRow(
     updateState: UpdateCheckState,
     downloadState: UpdateDownloadState,
+    lastUpdateCheckAtMs: Long?,
     enabled: Boolean,
     onTap: () -> Unit,
+    onInstall: () -> Unit,
+    onCancelDownload: () -> Unit,
 ) {
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
-    val isDownloading = downloadState is UpdateDownloadState.Downloading
-    val isReadyToInstall = downloadState is UpdateDownloadState.ReadyToInstall
+    val palette = rememberSettingsPalette()
+    val reduceMotion = rememberReduceMotion()
 
-    val (icon, badgeBg, badgeTint) = when {
-        isReadyToInstall -> Triple(
-            AppIcons.CircleCheck,
-            colorScheme.tertiaryContainer,
-            colorScheme.tertiary,
+    if (downloadState is UpdateDownloadState.Downloading && updateState is UpdateCheckState.UpdateAvailable) {
+        InlineDownloadingRow(
+            targetVersion = updateState.info.latestVersion,
+            state = downloadState,
+            onOpenSheet = onTap,
+            onCancel = onCancelDownload,
         )
+        return
+    }
 
-        updateState is UpdateCheckState.UpdateAvailable -> Triple(
-            AppIcons.Download,
-            colorScheme.primaryContainer,
-            colorScheme.primary,
-        )
+    val isReady = downloadState is UpdateDownloadState.ReadyToInstall &&
+        updateState is UpdateCheckState.UpdateAvailable
+    val isDownloadFailed = downloadState is UpdateDownloadState.Failed &&
+        updateState is UpdateCheckState.UpdateAvailable
 
-        updateState is UpdateCheckState.UpToDate -> Triple(
-            AppIcons.CircleCheck,
-            colorScheme.tertiaryContainer,
-            colorScheme.tertiary,
-        )
+    val (icon, tone) = when {
+        isReady -> AppIcons.CircleCheck to TileTone.GREEN
+        isDownloadFailed -> AppIcons.CircleAlert to TileTone.AMBER
+        updateState is UpdateCheckState.Checking -> AppIcons.RefreshCw to TileTone.GREEN
+        updateState is UpdateCheckState.UpdateAvailable -> AppIcons.Download to TileTone.GREEN
+        updateState is UpdateCheckState.UpToDate -> AppIcons.CircleCheck to TileTone.GREEN
+        updateState is UpdateCheckState.Error -> AppIcons.CircleAlert to TileTone.AMBER
+        else -> AppIcons.RefreshCw to TileTone.NEUTRAL
+    }
 
-        updateState is UpdateCheckState.Error -> Triple(
-            AppIcons.CircleAlert,
-            colorScheme.errorContainer,
-            colorScheme.error,
-        )
+    val titleText = when {
+        isReady -> stringResource(R.string.settings_update_ready_title)
+        isDownloadFailed -> stringResource(R.string.settings_updates_download_failed_title)
+        updateState is UpdateCheckState.Checking -> stringResource(R.string.settings_updates_checking_title)
+        updateState is UpdateCheckState.UpdateAvailable -> stringResource(R.string.settings_updates_available_title)
+        updateState is UpdateCheckState.UpToDate -> stringResource(R.string.settings_updates_up_to_date_title)
+        updateState is UpdateCheckState.NoReleases -> stringResource(R.string.settings_updates_none_title)
+        updateState is UpdateCheckState.Error -> stringResource(R.string.settings_updates_error_title)
+        else -> stringResource(R.string.settings_check_updates)
+    }
 
-        else -> Triple(
-            AppIcons.RefreshCw,
-            colorScheme.surfaceContainer,
-            colorScheme.onSurfaceVariant,
-        )
+    val badgeText = when (updateState) {
+        is UpdateCheckState.UpdateAvailable -> "v${updateState.info.latestVersion}"
+        else -> null
     }
 
     val subtitleText = when {
-        downloadState is UpdateDownloadState.Downloading -> {
-            val pct = downloadState.percent
-            if (pct != null) {
-                stringResource(R.string.settings_update_downloading_row, pct)
+        isReady && updateState is UpdateCheckState.UpdateAvailable -> stringResource(
+            R.string.settings_update_ready_row,
+            updateState.info.latestVersion,
+        )
+        isDownloadFailed -> stringResource(R.string.settings_updates_download_failed_subtitle)
+        updateState is UpdateCheckState.Checking -> stringResource(R.string.settings_updates_checking)
+        updateState is UpdateCheckState.UpdateAvailable -> {
+            val sizeBytes = updateState.info.apkSizeBytes?.takeIf { it > 0L }
+            if (sizeBytes != null) {
+                stringResource(
+                    R.string.settings_updates_available_size,
+                    AppUpdateDownloader.formatBytes(sizeBytes),
+                )
             } else {
-                stringResource(R.string.settings_update_downloading)
+                stringResource(R.string.settings_updates_available_subtitle)
             }
         }
-
-        isReadyToInstall -> stringResource(R.string.settings_update_ready_row)
-
-        updateState is UpdateCheckState.Idle -> stringResource(R.string.settings_updates_idle_subtitle)
-        updateState is UpdateCheckState.Checking -> stringResource(R.string.settings_updates_checking)
         updateState is UpdateCheckState.UpToDate -> stringResource(
             R.string.settings_updates_up_to_date,
             updateState.currentVersion,
         )
-
-        updateState is UpdateCheckState.UpdateAvailable -> stringResource(
-            R.string.settings_updates_available_subtitle,
-            updateState.info.latestVersion,
-        )
-
         updateState is UpdateCheckState.NoReleases -> stringResource(R.string.settings_updates_none_published)
         updateState is UpdateCheckState.Error -> stringResource(
             if (updateState.isNetworkError) {
@@ -568,16 +989,17 @@ private fun CheckForUpdatesTile(
                 R.string.settings_updates_error_generic
             },
         )
-
+        lastUpdateCheckAtMs != null -> stringResource(
+            R.string.settings_updates_last_checked,
+            formatRelativeDay(lastUpdateCheckAtMs),
+        )
         else -> stringResource(R.string.settings_updates_idle_subtitle)
     }
 
     val subtitleColor = when {
-        isReadyToInstall -> colorScheme.tertiary
-        isDownloading || updateState is UpdateCheckState.UpdateAvailable -> colorScheme.primary
-        updateState is UpdateCheckState.UpToDate -> colorScheme.tertiary
-        updateState is UpdateCheckState.Error -> colorScheme.error
-        else -> colorScheme.onSurfaceVariant
+        isReady || updateState is UpdateCheckState.UpdateAvailable && !isDownloadFailed -> palette.green
+        isDownloadFailed || updateState is UpdateCheckState.Error -> palette.amber
+        else -> palette.muted
     }
 
     Row(
@@ -585,43 +1007,57 @@ private fun CheckForUpdatesTile(
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onTap)
-            .padding(horizontal = spacing.md, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(spacing.radiusSm))
-                .background(badgeBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = badgeTint,
-            )
-        }
-        Spacer(modifier = Modifier.width(spacing.md))
+        StatusToneTile(icon = icon, tone = tone)
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.settings_check_updates),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colorScheme.onSurface,
-                ),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = titleText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = HankenGrotesk,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.ink,
+                    ),
+                )
+                if (badgeText != null && !isDownloadFailed) {
+                    Text(
+                        text = badgeText,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.green,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(palette.greenSoft)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             AnimatedContent(
                 targetState = subtitleText to subtitleColor,
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(180)) togetherWith
-                        fadeOut(animationSpec = tween(120))
+                    if (reduceMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                    }
                 },
-                label = "updateStatusText",
+                label = "updateSubtitle",
             ) { (text, color) ->
                 Text(
                     text = text,
@@ -629,9 +1065,11 @@ private fun CheckForUpdatesTile(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = HankenGrotesk,
+                        fontSize = 12.sp,
                         color = color,
-                        fontWeight = if (updateState is UpdateCheckState.UpdateAvailable) {
-                            FontWeight.SemiBold
+                        fontWeight = if (isReady || (updateState is UpdateCheckState.UpdateAvailable && !isDownloadFailed)) {
+                            FontWeight.Medium
                         } else {
                             FontWeight.Normal
                         },
@@ -640,36 +1078,207 @@ private fun CheckForUpdatesTile(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(spacing.sm))
-        if (updateState is UpdateCheckState.Checking) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = colorScheme.primary,
-            )
-        } else if (downloadState is UpdateDownloadState.Downloading) {
-            val frac = downloadState.fraction
-            if (frac != null) {
-                CircularProgressIndicator(
-                    progress = { frac },
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.5.dp,
-                    color = colorScheme.primary,
-                    trackColor = colorScheme.primaryContainer,
-                )
-            } else {
+        Spacer(modifier = Modifier.width(10.dp))
+        when {
+            updateState is UpdateCheckState.Checking -> {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = colorScheme.primary,
+                    color = palette.green,
+                    trackColor = palette.greenSoft,
                 )
             }
-        } else {
-            Icon(
-                imageVector = AppIcons.ChevronRight,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+
+            isReady -> {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(palette.green)
+                        .clickable(role = Role.Button, onClick = onInstall)
+                        .heightIn(min = 32.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_update_install_chip),
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.onGreen,
+                        ),
+                    )
+                }
+            }
+
+            updateState is UpdateCheckState.UpdateAvailable && !isDownloadFailed -> {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(palette.green)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_updates_available_cta),
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.onGreen,
+                        ),
+                    )
+                }
+            }
+
+            else -> {
+                Icon(
+                    imageVector = AppIcons.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = palette.chevron,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineDownloadingRow(
+    targetVersion: String,
+    state: UpdateDownloadState.Downloading,
+    onOpenSheet: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val palette = rememberSettingsPalette()
+    val reduceMotion = rememberReduceMotion()
+    val rawFraction = state.fraction
+    val animatedFraction by animateFloatAsState(
+        targetValue = rawFraction ?: 0f,
+        animationSpec = if (reduceMotion) snap() else tween(160, easing = EaseOutCubic),
+        label = "inlineApkProgress",
+    )
+
+    val downloadedText = AppUpdateDownloader.formatBytes(state.downloadedBytes)
+    val bytesText = if (state.totalBytes > 0L) {
+        stringResource(
+            R.string.settings_update_bytes_of,
+            downloadedText,
+            AppUpdateDownloader.formatBytes(state.totalBytes),
+        )
+    } else {
+        downloadedText
+    }
+    val metaText = when {
+        state.isVerifying -> stringResource(R.string.settings_update_verifying)
+        state.speedBytesPerSec > 0L -> listOf(
+            bytesText,
+            stringResource(
+                R.string.settings_update_speed,
+                AppUpdateDownloader.formatBytes(state.speedBytesPerSec),
+            ),
+        ).joinToString(" · ")
+        else -> bytesText
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onOpenSheet)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatusToneTile(icon = AppIcons.Download, tone = TileTone.GREEN)
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.settings_update_downloading_title, targetVersion),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = HankenGrotesk,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.ink,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = metaText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = HankenGrotesk,
+                        fontSize = 12.sp,
+                        color = palette.muted,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            state.percent?.let { pct ->
+                Text(
+                    text = "$pct%",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = HankenGrotesk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.green,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (rawFraction != null && !state.isVerifying) {
+                LinearProgressIndicator(
+                    progress = { animatedFraction },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(99.dp)),
+                    color = palette.green,
+                    trackColor = palette.neutralSoft,
+                    strokeCap = StrokeCap.Round,
+                    drawStopIndicator = {},
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(99.dp)),
+                    color = palette.green,
+                    trackColor = palette.neutralSoft,
+                    strokeCap = StrokeCap.Round,
+                )
+            }
+            Text(
+                text = stringResource(R.string.action_cancel),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .clickable(role = Role.Button, onClick = onCancel)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = HankenGrotesk,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.muted,
+                ),
             )
         }
     }
@@ -681,28 +1290,28 @@ private fun SettingsSection(
     footer: String? = null,
     tiles: @Composable () -> Unit,
 ) {
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
-    val cardShape = RoundedCornerShape(spacing.radiusMd)
+    val palette = rememberSettingsPalette()
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = title.uppercase(Locale.ROOT),
             modifier = Modifier
-                .padding(start = spacing.xs, bottom = spacing.sm)
+                .padding(start = 4.dp, bottom = 8.dp)
                 .semantics { heading() },
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = HankenGrotesk,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.72.sp,
+                color = palette.muted,
             ),
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .background(colorScheme.surface)
-                .border(1.dp, colorScheme.outlineVariant, cardShape),
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = palette.surface,
+            border = BorderStroke(1.dp, palette.line),
+            tonalElevation = 0.dp,
         ) {
             Column {
                 tiles()
@@ -711,9 +1320,11 @@ private fun SettingsSection(
         if (footer != null) {
             Text(
                 text = footer,
-                modifier = Modifier.padding(start = spacing.xs, top = spacing.sm),
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                 style = MaterialTheme.typography.bodySmall.copy(
-                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    fontFamily = HankenGrotesk,
+                    fontSize = 12.sp,
+                    color = palette.muted,
                 ),
             )
         }
@@ -721,63 +1332,54 @@ private fun SettingsSection(
 }
 
 @Composable
+private fun SettingsDivider() {
+    val palette = rememberSettingsPalette()
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 68.dp),
+        thickness = 1.dp,
+        color = palette.line,
+    )
+}
+
+@Composable
 private fun SettingsTile(
     icon: ImageVector,
+    tone: TileTone,
     title: String,
     subtitle: String? = null,
-    accentIcon: Boolean = false,
     rowModifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
     onTap: (() -> Unit)? = null,
 ) {
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsPalette()
     val enabled = onTap != null
-    val badgeBg = if (accentIcon) colorScheme.primaryContainer else colorScheme.surfaceContainer
-    val badgeTint = when {
-        accentIcon -> colorScheme.primary
-        trailing != null || enabled -> colorScheme.onSurfaceVariant
-        else -> colorScheme.outline
-    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (subtitle != null) 64.dp else 56.dp)
+            .heightIn(min = 64.dp)
             .then(
                 if (enabled) {
-                    Modifier.clickable(onClick = { onTap?.invoke() })
+                    Modifier.clickable(role = Role.Button, onClick = { onTap?.invoke() })
                 } else {
                     rowModifier
                 },
             )
-            .padding(horizontal = spacing.md, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(spacing.radiusSm))
-                .background(badgeBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = badgeTint,
-            )
-        }
-        Spacer(modifier = Modifier.width(spacing.md))
+        StatusToneTile(icon = icon, tone = tone)
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = HankenGrotesk,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = colorScheme.onSurface,
+                    color = palette.ink,
                 ),
             )
             if (subtitle != null) {
@@ -787,20 +1389,56 @@ private fun SettingsTile(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        color = colorScheme.onSurfaceVariant,
+                        fontFamily = HankenGrotesk,
+                        fontSize = 12.sp,
+                        color = palette.muted,
                     ),
                 )
             }
         }
         if (trailing != null) {
+            Spacer(modifier = Modifier.width(12.dp))
             trailing()
         } else if (enabled) {
+            Spacer(modifier = Modifier.width(12.dp))
             Icon(
                 imageVector = AppIcons.ChevronRight,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
-                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                tint = palette.chevron,
             )
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SettingsScreenPreview() {
+    DNledgerTheme {
+        SettingsScreenContent(
+            state = SettingsUiState(
+                themeMode = AppThemeMode.LIGHT,
+                version = "1.3.17+35",
+                studentCount = 12,
+                transactionCount = 84,
+                personalItemCount = 4,
+                updateState = UpdateCheckState.UpdateAvailable(
+                    AppUpdateInfo(
+                        latestVersion = "1.3.18",
+                        releaseUrl = "https://github.com/leyolsy/Dnledger/releases/tag/v1.3.18",
+                        apkDownloadUrl = "https://example.com/app.apk",
+                        apkSizeBytes = 9_611_018L,
+                        releaseNotes = "- Redesigned Settings screen\n- Cleaner update download card",
+                        publishedAt = "2026-12-21",
+                    ),
+                ),
+            ),
+            isExporting = false,
+            isRestoring = false,
+            onToggleDarkMode = {},
+            onOpenExportOptions = {},
+            onPickRestoreFile = {},
+            onCheckForUpdates = {},
+        )
     }
 }

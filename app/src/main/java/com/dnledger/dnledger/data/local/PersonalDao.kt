@@ -135,6 +135,9 @@ interface PersonalDao {
     @Query("DELETE FROM personal_repayments")
     suspend fun deleteAllRepayments()
 
+    @Query("SELECT COUNT(*) FROM personal_items")
+    fun observeTotalCount(): Flow<Int>
+
     @Query("DELETE FROM personal_items")
     suspend fun deleteAllItems()
 }

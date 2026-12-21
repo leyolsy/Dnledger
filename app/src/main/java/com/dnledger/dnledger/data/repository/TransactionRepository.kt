@@ -75,6 +75,8 @@ class TransactionRepository(
 
     fun observeRecent(limit: Int = 10): Flow<List<Transaction>> = dao.observeRecent(limit)
 
+    fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()
+
     suspend fun getDistinctTags(): List<String> = dao.getDistinctTags()
 
     suspend fun getByTag(tag: String): List<Transaction> = dao.getByTag(tag)
