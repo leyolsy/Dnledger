@@ -4,7 +4,7 @@
 
 <br />
 
-[![Version](https://img.shields.io/badge/version-1.3.12-0f5132?style=flat-square&labelColor=1a1f1a)](app/build.gradle.kts)
+[![Version](https://img.shields.io/badge/version-1.3.13-0f5132?style=flat-square&labelColor=1a1f1a)](app/build.gradle.kts)
 [![Platform](https://img.shields.io/badge/android-8.0%2B%20(API%2026--35)-1a1f1a?style=flat-square&labelColor=2c322e)](app/build.gradle.kts)
 [![ABI](https://img.shields.io/badge/abi-arm64--v8a-1a1f1a?style=flat-square&labelColor=2c322e)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/kotlin-2.3.20-0f5132?style=flat-square&labelColor=1a1f1a)](gradle/libs.versions.toml)
@@ -20,7 +20,7 @@
 DNledger is a native Android application built with Kotlin and Jetpack Compose for tracking money held in trust on behalf of students alongside personal IOUs. Every balance is stored as integer paise in a local Room database to prevent floating-point rounding errors, with zero network permissions and full dark-mode support.
 
 - **Precision arithmetic**: Integer paise storage (`PaiseBalance`) with Indian digit grouping (`₹1,23,456.00`).
-- **Offline by design**: No `INTERNET` permission in the manifest; all records remain on-device.
+- **Offline by design**: Ledger records remain strictly on-device; network access is used only when you explicitly tap *Check for updates*.
 - **Reversible history**: Transactions support voiding and restoring without destructive removal.
 - **Portable exports**: Generate PDF summary reports and per-student statements, or export/restore full JSON and CSV backups via the Android share sheet.
 
@@ -145,8 +145,9 @@ app/build/outputs/apk/release/app-release.apk
 | Permission | Purpose |
 |:---|:---|
 | `READ_CONTACTS` | Optional. Used only when selecting a student name and phone number from the device contact picker. |
+| `INTERNET` | Used only when you tap *Check for updates* in Settings to query GitHub Releases for a newer APK. |
 
-- **No network access**: `android.permission.INTERNET` is not declared.
+- **No background network traffic**: No automatic polling or sync calls occur.
 - **No analytics or telemetry**: No third-party tracking SDKs are included.
 - **Local storage only**: Backups and PDF exports leave the device only when explicitly shared by the user via `FileProvider`.
 

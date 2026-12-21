@@ -1,8 +1,16 @@
 package com.dnledger.dnledger.ui.features.settings
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,9 +57,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -148,6 +159,15 @@ fun SettingsScreen(
         }
     }
 
+    fun openExternalUrl(url: String) {
+        val opened = openBrowserUrl(context, url)
+        if (!opened) {
+            scope.launch {
+                rootSnackbar.showInstant(context.getString(R.string.settings_update_open_failed))
+            }
+        }
+    }
+
     val restoreLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -163,18 +183,60 @@ fun SettingsScreen(
         )
     }
 
+    val availableUpdate = state.updateState as? UpdateCheckState.UpdateAvailable
+    if (state.showUpdateSheet && availableUpdate != null) {
+        UpdateSheetHost(
+            currentVersion = state.versionName,
+            updateInfo = availableUpdate.info,
+            onDownload = { url ->
+                container.settingsViewModel.dismissUpdateSheet()
+                openExternalUrl(url)
+            },
+            onOpenRelease = { url ->
+                container.settingsViewModel.dismissUpdateSheet()
+                openExternalUrl(url)
+            },
+            onDismiss = { container.settingsViewModel.dismissUpdateSheet() },
+        )
+    }
+
     SettingsScreenContent(
         state = state,
         isExporting = isExporting,
         isRestoring = isRestoring,
-        onToggleDarkMode = { container.settingsViewModel.toggleDarkMode() },
+        onToggleDarkMode = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            container.settingsViewModel.toggleDarkMode()
+        },
         onOpenExportOptions = { showExportSheet = true },
         onPickRestoreFile = {
             restoreLauncher.launch(
                 arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"),
             )
         },
+        onCheckForUpdates = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (state.updateState is UpdateCheckState.UpdateAvailable) {
+                container.settingsViewModel.openUpdateSheet()
+            } else {
+                container.settingsViewModel.checkForUpdates()
+            }
+        },
     )
+}
+
+private fun openBrowserUrl(context: Context, url: String): Boolean {
+    return try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
 }
 
 internal fun restoreDialogMessage(backup: BackupPreview): String {
@@ -195,6 +257,7 @@ fun SettingsScreenContent(
     onToggleDarkMode: () -> Unit,
     onOpenExportOptions: () -> Unit,
     onPickRestoreFile: () -> Unit,
+    onCheckForUpdates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = MaterialTheme.spacing
@@ -246,13 +309,15 @@ fun SettingsScreenContent(
                         subtitle = stringResource(
                             if (isDark) R.string.settings_dark_mode_on else R.string.settings_dark_mode_off,
                         ),
+                        rowModifier = Modifier.toggleable(
+                            value = isDark,
+                            role = Role.Switch,
+                            onValueChange = { onToggleDarkMode() },
+                        ),
                         trailing = {
                             Switch(
                                 checked = isDark,
-                                onCheckedChange = { onToggleDarkMode() },
-                                modifier = Modifier.semantics {
-                                    contentDescription = darkModeLabel
-                                },
+                                onCheckedChange = null,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = colorScheme.onPrimary,
                                     checkedTrackColor = colorScheme.primary,
@@ -305,6 +370,16 @@ fun SettingsScreenContent(
                             )
                         },
                     )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 68.dp),
+                        thickness = 1.dp,
+                        color = colorScheme.outlineVariant.copy(alpha = 0.55f),
+                    )
+                    CheckForUpdatesTile(
+                        updateState = state.updateState,
+                        enabled = !isBusy && state.updateState !is UpdateCheckState.Checking,
+                        onTap = onCheckForUpdates,
+                    )
                 }
                 Spacer(modifier = Modifier.height(spacing.bottomNavContentClearance))
             }
@@ -340,6 +415,155 @@ fun SettingsScreenContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CheckForUpdatesTile(
+    updateState: UpdateCheckState,
+    enabled: Boolean,
+    onTap: () -> Unit,
+) {
+    val spacing = MaterialTheme.spacing
+    val colorScheme = MaterialTheme.colorScheme
+
+    val (icon, badgeBg, badgeTint) = when (updateState) {
+        is UpdateCheckState.UpdateAvailable -> Triple(
+            AppIcons.Download,
+            colorScheme.primaryContainer,
+            colorScheme.primary,
+        )
+
+        is UpdateCheckState.UpToDate -> Triple(
+            AppIcons.CircleCheck,
+            colorScheme.tertiaryContainer,
+            colorScheme.tertiary,
+        )
+
+        is UpdateCheckState.Error -> Triple(
+            AppIcons.CircleAlert,
+            colorScheme.errorContainer,
+            colorScheme.error,
+        )
+
+        UpdateCheckState.Checking,
+        UpdateCheckState.NoReleases,
+        UpdateCheckState.Idle,
+        -> Triple(
+            AppIcons.RefreshCw,
+            colorScheme.surfaceContainer,
+            colorScheme.onSurfaceVariant,
+        )
+    }
+
+    val subtitleText = when (updateState) {
+        UpdateCheckState.Idle -> stringResource(R.string.settings_updates_idle_subtitle)
+        UpdateCheckState.Checking -> stringResource(R.string.settings_updates_checking)
+        is UpdateCheckState.UpToDate -> stringResource(
+            R.string.settings_updates_up_to_date,
+            updateState.currentVersion,
+        )
+
+        is UpdateCheckState.UpdateAvailable -> stringResource(
+            R.string.settings_updates_available_subtitle,
+            updateState.info.latestVersion,
+        )
+
+        UpdateCheckState.NoReleases -> stringResource(R.string.settings_updates_none_published)
+        is UpdateCheckState.Error -> stringResource(
+            if (updateState.isNetworkError) {
+                R.string.settings_updates_error_offline
+            } else {
+                R.string.settings_updates_error_generic
+            },
+        )
+    }
+
+    val subtitleColor = when (updateState) {
+        is UpdateCheckState.UpdateAvailable -> colorScheme.primary
+        is UpdateCheckState.UpToDate -> colorScheme.tertiary
+        is UpdateCheckState.Error -> colorScheme.error
+        UpdateCheckState.Checking,
+        UpdateCheckState.NoReleases,
+        UpdateCheckState.Idle,
+        -> colorScheme.onSurfaceVariant
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onTap)
+            .padding(horizontal = spacing.md, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(spacing.radiusSm))
+                .background(badgeBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = badgeTint,
+            )
+        }
+        Spacer(modifier = Modifier.width(spacing.md))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_check_updates),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colorScheme.onSurface,
+                ),
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            AnimatedContent(
+                targetState = subtitleText to subtitleColor,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(180)) togetherWith
+                        fadeOut(animationSpec = tween(120))
+                },
+                label = "updateStatusText",
+            ) { (text, color) ->
+                Text(
+                    text = text,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = color,
+                        fontWeight = if (updateState is UpdateCheckState.UpdateAvailable) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Normal
+                        },
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(spacing.sm))
+        if (updateState is UpdateCheckState.Checking) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = colorScheme.primary,
+            )
+        } else {
+            Icon(
+                imageVector = AppIcons.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
         }
     }
 }
@@ -395,6 +619,7 @@ private fun SettingsTile(
     title: String,
     subtitle: String? = null,
     accentIcon: Boolean = false,
+    rowModifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
     onTap: (() -> Unit)? = null,
 ) {
@@ -412,7 +637,13 @@ private fun SettingsTile(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = if (subtitle != null) 64.dp else 56.dp)
-            .clickable(enabled = enabled) { onTap?.invoke() }
+            .then(
+                if (enabled) {
+                    Modifier.clickable(onClick = { onTap?.invoke() })
+                } else {
+                    rowModifier
+                },
+            )
             .padding(horizontal = spacing.md, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

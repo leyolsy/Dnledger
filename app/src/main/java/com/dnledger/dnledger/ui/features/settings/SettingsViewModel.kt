@@ -4,21 +4,28 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.dnledger.dnledger.data.local.DnledgerDatabase
+import com.dnledger.dnledger.data.repository.BackupPreview
+import com.dnledger.dnledger.data.repository.BackupService
 import com.dnledger.dnledger.data.repository.PersonalRepository
 import com.dnledger.dnledger.data.repository.StudentRepository
 import com.dnledger.dnledger.data.repository.TransactionRepository
-import com.dnledger.dnledger.data.repository.BackupPreview
-import com.dnledger.dnledger.data.repository.BackupService
+import com.dnledger.dnledger.data.service.AppUpdateInfo
 import com.dnledger.dnledger.data.service.ShareService
+import com.dnledger.dnledger.data.service.UpdateCheckResult
+import com.dnledger.dnledger.data.service.UpdateCheckService
 import com.dnledger.dnledger.domain.util.AppLogger
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class AppThemeMode {
@@ -26,11 +33,27 @@ enum class AppThemeMode {
     DARK,
 }
 
+@Immutable
+sealed interface UpdateCheckState {
+    data object Idle : UpdateCheckState
+    data object Checking : UpdateCheckState
+    data class UpToDate(val currentVersion: String) : UpdateCheckState
+    data class UpdateAvailable(val info: AppUpdateInfo) : UpdateCheckState
+    data object NoReleases : UpdateCheckState
+    data class Error(val isNetworkError: Boolean) : UpdateCheckState
+}
+
+@Immutable
 data class SettingsUiState(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val isLoading: Boolean = false,
     val version: String = "",
-)
+    val updateState: UpdateCheckState = UpdateCheckState.Idle,
+    val showUpdateSheet: Boolean = false,
+) {
+    val versionName: String
+        get() = UpdateCheckService.normalizeVersion(version)
+}
 
 class SettingsViewModel(
     private val prefs: SharedPreferences,
@@ -43,6 +66,8 @@ class SettingsViewModel(
 
     private val mutableState = MutableStateFlow(SettingsUiState(isLoading = true))
     val uiState: StateFlow<SettingsUiState> = mutableState.asStateFlow()
+
+    private var updateCheckJob: Job? = null
 
     init {
         try {
@@ -68,6 +93,75 @@ class SettingsViewModel(
         }
         mutableState.update { it.copy(themeMode = next) }
         prefs.edit().putBoolean(KEY_DARK_MODE, next == AppThemeMode.DARK).apply()
+    }
+
+    fun checkForUpdates() {
+        if (updateCheckJob?.isActive == true) return
+        val currentVersionName = mutableState.value.versionName
+        mutableState.update {
+            it.copy(updateState = UpdateCheckState.Checking, showUpdateSheet = false)
+        }
+        updateCheckJob = viewModelScope.launch {
+            try {
+                when (val result = UpdateCheckService.checkForUpdates(currentVersionName)) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        mutableState.update {
+                            it.copy(
+                                updateState = UpdateCheckState.UpdateAvailable(result.info),
+                                showUpdateSheet = true,
+                            )
+                        }
+                    }
+
+                    is UpdateCheckResult.UpToDate -> {
+                        mutableState.update {
+                            it.copy(
+                                updateState = UpdateCheckState.UpToDate(result.currentVersion),
+                                showUpdateSheet = false,
+                            )
+                        }
+                    }
+
+                    UpdateCheckResult.NoReleases -> {
+                        mutableState.update {
+                            it.copy(
+                                updateState = UpdateCheckState.NoReleases,
+                                showUpdateSheet = false,
+                            )
+                        }
+                    }
+
+                    is UpdateCheckResult.Failed -> {
+                        mutableState.update {
+                            it.copy(
+                                updateState = UpdateCheckState.Error(result.isNetworkError),
+                                showUpdateSheet = false,
+                            )
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.debug("Update check failed", error = e)
+                mutableState.update {
+                    it.copy(
+                        updateState = UpdateCheckState.Error(isNetworkError = false),
+                        showUpdateSheet = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun openUpdateSheet() {
+        if (mutableState.value.updateState is UpdateCheckState.UpdateAvailable) {
+            mutableState.update { it.copy(showUpdateSheet = true) }
+        }
+    }
+
+    fun dismissUpdateSheet() {
+        mutableState.update { it.copy(showUpdateSheet = false) }
     }
 
     suspend fun exportData(context: Context, format: ExportFormat): Boolean =
