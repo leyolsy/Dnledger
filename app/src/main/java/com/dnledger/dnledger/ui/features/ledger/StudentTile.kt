@@ -5,11 +5,13 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,19 +39,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dnledger.dnledger.R
 import com.dnledger.dnledger.domain.model.PaiseBalance
 import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.util.AppCurrency
 import com.dnledger.dnledger.domain.util.AppDate
 import com.dnledger.dnledger.ui.icons.AppIcons
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import com.dnledger.dnledger.ui.theme.spacing
 import com.dnledger.dnledger.ui.util.rememberReduceMotion
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -59,16 +64,42 @@ fun StudentTile(
     balance: PaiseBalance,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
+    positiveCustodyTotalPaise: Long = 0L,
 ) {
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberLedgerPalette()
+    val paise = balance.paise
+
+    val shareFraction = if (paise > 0 && positiveCustodyTotalPaise > 0L) {
+        (paise.toFloat() / positiveCustodyTotalPaise.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val sharePct = shareFraction * 100f
+
+    val balanceColor = when {
+        balance.isNegative -> palette.amber
+        paise > 0 -> palette.green
+        else -> palette.muted
+    }
+    val balanceLabel = when {
+        balance.isZero -> "₹0"
+        balance.isNegative -> AppCurrency.formatPaise(paise)
+        else -> AppCurrency.formatPaiseUnsigned(paise)
+    }
+    val statusCaption = when {
+        balance.isNegative -> stringResource(R.string.students_status_overdrawn)
+        balance.isZero -> stringResource(R.string.students_status_settled)
+        positiveCustodyTotalPaise <= 0L -> null
+        sharePct < 1f -> stringResource(R.string.students_share_less_than_one)
+        else -> stringResource(R.string.students_share_pct, sharePct.roundToInt())
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(colorScheme.surface)
+            .background(palette.surface)
             .clickable(onClick = onTap)
-            .padding(horizontal = spacing.md, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
             .defaultMinSize(minHeight = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -83,23 +114,27 @@ fun StudentTile(
                 Text(
                     text = student.name,
                     modifier = Modifier.weight(1f, fill = false),
-                    color = colorScheme.onSurface,
+                    color = palette.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = HankenGrotesk,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                     ),
                 )
                 val nickname = student.nickname
                 if (!nickname.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(spacing.xs))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "($nickname)",
-                        color = colorScheme.onSurfaceVariant,
+                        color = palette.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 12.sp,
+                        ),
                     )
                 }
             }
@@ -117,15 +152,76 @@ fun StudentTile(
             }
             Text(
                 text = subtitleParts.joinToString(" · "),
-                color = colorScheme.onSurfaceVariant,
+                color = palette.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = HankenGrotesk,
+                    fontSize = 12.sp,
+                ),
             )
+
+            if (paise > 0 && positiveCustodyTotalPaise > 0L) {
+                Spacer(modifier = Modifier.height(7.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.75f)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(palette.shareTrack),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(shareFraction.coerceAtLeast(0.03f))
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(palette.green),
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.width(spacing.sm))
-        BalanceChip(balance = balance)
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = balanceLabel,
+                    color = balanceColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = HankenGrotesk,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+                if (statusCaption != null) {
+                    Text(
+                        text = statusCaption,
+                        color = if (balance.isNegative) palette.amber else palette.muted,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = HankenGrotesk,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+            }
+            Icon(
+                imageVector = AppIcons.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = palette.chevron,
+            )
+        }
     }
 }
 
@@ -135,8 +231,7 @@ private fun StudentAvatar(
     balance: PaiseBalance,
     modifier: Modifier = Modifier,
 ) {
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberLedgerPalette()
     val initials = remember(name) {
         name
             .trim()
@@ -157,101 +252,40 @@ private fun StudentAvatar(
     val contentColor: Color
     when {
         balance.isNegative -> {
-            containerColor = colorScheme.errorContainer
-            contentColor = colorScheme.onErrorContainer
+            containerColor = palette.amberSoft
+            contentColor = palette.amber
         }
         balance.isZero -> {
-            containerColor = colorScheme.surfaceContainer
-            contentColor = colorScheme.onSurfaceVariant
+            containerColor = palette.shareTrack
+            contentColor = palette.muted
         }
         else -> {
-            containerColor = colorScheme.primaryContainer
-            contentColor = colorScheme.onPrimaryContainer
+            containerColor = palette.greenSoft
+            contentColor = palette.green
         }
     }
 
     Box(
         modifier = modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(42.dp)
+            .clip(RoundedCornerShape(13.dp))
             .background(containerColor),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
             text = initials,
-            modifier = Modifier.padding(spacing.xxs),
+            modifier = Modifier.padding(2.dp),
             style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = HankenGrotesk,
                 color = contentColor,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = 9.sp,
-                maxFontSize = 13.sp,
+                minFontSize = 10.sp,
+                maxFontSize = 15.sp,
                 stepSize = 0.5.sp,
-            ),
-        )
-    }
-}
-
-@Composable
-fun BalanceChip(
-    balance: PaiseBalance,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-
-    val bgColor: Color
-    val fgColor: Color
-    val icon: ImageVector
-    val label: String
-
-    when {
-        balance.isZero -> {
-            bgColor = colorScheme.surfaceContainer
-            fgColor = colorScheme.onSurfaceVariant
-            icon = AppIcons.Check
-            label = "₹0"
-        }
-
-        balance.isNegative -> {
-            bgColor = colorScheme.errorContainer
-            fgColor = colorScheme.error
-            icon = AppIcons.TriangleAlert
-            label = AppCurrency.formatPaise(balance.paise)
-        }
-
-        else -> {
-            bgColor = colorScheme.tertiaryContainer
-            fgColor = colorScheme.tertiary
-            icon = AppIcons.ArrowDownLeft
-            label = AppCurrency.formatPaiseUnsigned(balance.paise)
-        }
-    }
-
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(bgColor)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(12.dp),
-            tint = fgColor,
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = label,
-            color = fgColor,
-            maxLines = 1,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
             ),
         )
     }
@@ -264,11 +298,11 @@ fun StudentSwipeTile(
     confirmSwipe: suspend () -> Boolean,
     onSwiped: (hasBalance: Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(MaterialTheme.spacing.radiusMd),
+    shape: Shape = RoundedCornerShape(18.dp),
     content: @Composable () -> Unit,
 ) {
     val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberLedgerPalette()
     val hasBalance = balance.paise != 0
     val currentHasBalance by rememberUpdatedState(hasBalance)
     val currentConfirmSwipe by rememberUpdatedState(confirmSwipe)
@@ -300,14 +334,14 @@ fun StudentSwipeTile(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(if (hasBalance) colorScheme.secondary else colorScheme.error),
+                        .background(if (hasBalance) palette.amber else palette.danger),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     Icon(
                         imageVector = if (hasBalance) AppIcons.Archive else AppIcons.Trash2,
                         contentDescription = null,
                         modifier = Modifier.padding(end = spacing.lg),
-                        tint = if (hasBalance) colorScheme.onSecondary else colorScheme.onError,
+                        tint = Color.White,
                     )
                 }
             }
@@ -335,10 +369,10 @@ fun StaggeredEntrance(
 
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        delay((index.toLong() * 50L).coerceAtMost(500L))
+        delay((index.toLong() * 40L).coerceAtMost(320L))
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing),
+            animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing),
         )
     }
 

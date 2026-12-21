@@ -68,17 +68,36 @@ fun StudentListSkeleton(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(spacing.md),
-        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            .padding(horizontal = spacing.md, vertical = 4.dp),
     ) {
-        repeat(6) {
-            SkeletonLoader(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(72.dp),
-                borderRadius = spacing.radiusMd,
-            )
+        SkeletonLoader(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp),
+            borderRadius = 22.dp,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        SkeletonLoader(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            borderRadius = 14.dp,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SkeletonLoader(modifier = Modifier.width(64.dp).height(30.dp), borderRadius = 99.dp)
+            SkeletonLoader(modifier = Modifier.width(96.dp).height(30.dp), borderRadius = 99.dp)
+            SkeletonLoader(modifier = Modifier.width(78.dp).height(30.dp), borderRadius = 99.dp)
         }
+        Spacer(modifier = Modifier.height(20.dp))
+        SkeletonLoader(modifier = Modifier.width(120.dp).height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+        SkeletonLoader(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(228.dp),
+            borderRadius = 18.dp,
+        )
     }
 }
 

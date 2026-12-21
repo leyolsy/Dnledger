@@ -1,6 +1,9 @@
 package com.dnledger.dnledger.ui.features.ledger
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,17 +14,18 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -30,10 +34,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -53,7 +54,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,7 +77,7 @@ import com.dnledger.dnledger.ui.components.rememberConfirmDialog
 import com.dnledger.dnledger.ui.feedback.showInstant
 import com.dnledger.dnledger.ui.icons.AppIcons
 import com.dnledger.dnledger.ui.theme.DNledgerTheme
-import com.dnledger.dnledger.ui.theme.Newsreader
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import com.dnledger.dnledger.ui.theme.spacing
 import java.time.Instant
 import java.util.Locale
@@ -199,7 +203,6 @@ fun StudentListScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudentListContent(
     students: List<Student>,
@@ -224,7 +227,7 @@ fun StudentListContent(
     onFilterChange: (StudentFilter) -> Unit = {},
 ) {
     val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberLedgerPalette()
     val haptics = LocalHapticFeedback.current
 
     val totalStudents = students.size
@@ -237,163 +240,217 @@ fun StudentListContent(
     val overdrawnCount = remember(students, balances) {
         students.count { (balances[it.id]?.paise ?: 0) < 0 }
     }
+    val custodyTotalPaise = remember(balances) {
+        balances.values.sumOf { it.paise }
+    }
+    val positiveBalances = remember(students, balances) {
+        students.mapNotNull { balances[it.id]?.paise?.takeIf { p -> p > 0 } }
+    }
+    val positiveCustodyTotalPaise = remember(positiveBalances) {
+        positiveBalances.sumOf { it.toLong() }
+    }
 
     Scaffold(
         modifier = modifier,
-        containerColor = colorScheme.background,
+        containerColor = palette.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colorScheme.background,
-                    scrolledContainerColor = colorScheme.background,
-                ),
-                title = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.students_title),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontFamily = Newsreader,
-                                fontSize = 28.sp,
-                                lineHeight = 34.sp,
-                                fontWeight = FontWeight.Normal,
-                                letterSpacing = (-0.3).sp,
-                                color = colorScheme.onSurface,
-                            ),
-                        )
-                        if (students.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = stringResource(
-                                    R.string.students_subtitle,
-                                    totalStudents,
-                                    withBalanceCount,
-                                ),
-                                color = colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = onOpenTagSummary,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Tags,
-                            contentDescription = stringResource(R.string.home_tags_summary),
-                            tint = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    StudentSortMenu(
-                        current = sortOrder,
-                        onSelect = onSortOrderChange,
-                    )
-                },
+            StudentTopBar(
+                totalStudents = totalStudents,
+                withBalanceCount = withBalanceCount,
+                sortOrder = sortOrder,
+                onOpenTagSummary = onOpenTagSummary,
+                onSortOrderChange = onSortOrderChange,
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = spacing.bottomNavSnackbarClearance),
+            )
+        },
         floatingActionButton = {
-            if (students.isNotEmpty()) {
-                FloatingActionButton(
+            if (students.isNotEmpty() && !isLoading && errorMessage == null) {
+                ExtendedFloatingActionButton(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onAddStudent()
                     },
-                    modifier = Modifier
-                        .padding(bottom = spacing.bottomNavFabClearance)
-                        .size(52.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    containerColor = colorScheme.primary,
-                    contentColor = colorScheme.onPrimary,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Plus,
-                        contentDescription = stringResource(R.string.students_add),
-                    )
-                }
+                    modifier = Modifier.padding(bottom = spacing.bottomNavFabClearance),
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = palette.fabContainer,
+                    contentColor = palette.fabContent,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 8.dp,
+                        pressedElevation = 10.dp,
+                    ),
+                    icon = {
+                        Icon(
+                            imageVector = AppIcons.Plus,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.students_add),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = HankenGrotesk,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                    },
+                )
             }
         },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .background(palette.background),
         ) {
-            Spacer(modifier = Modifier.height(spacing.sm))
-            StudentSearchField(
-                value = searchText,
-                onValueChange = onSearchTextChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.md),
-            )
-            if (students.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                StudentFilterRow(
-                    currentFilter = filter,
-                    totalCount = totalStudents,
-                    withBalanceCount = withBalanceCount,
-                    settledCount = settledCount,
-                    overdrawnCount = overdrawnCount,
-                    onFilterChange = onFilterChange,
+            when {
+                isLoading -> StudentListSkeleton()
+                errorMessage != null -> ErrorState(
+                    message = stringResource(R.string.students_error_load),
+                    onRetry = onRetry,
                 )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                when {
-                    isLoading -> StudentListSkeleton()
-                    errorMessage != null -> ErrorState(
-                        message = stringResource(R.string.students_error_load),
-                        onRetry = onRetry,
-                    )
-                    students.isEmpty() -> EmptyStudents(onAdd = onAddStudent)
-                    else -> {
-                        val filtered = filterAndSortStudents(
+                students.isEmpty() -> EmptyStudents(onAdd = onAddStudent)
+                else -> {
+                    val filtered = remember(students, balances, query, sortOrder, filter) {
+                        filterAndSortStudents(
                             students = students,
                             balances = balances,
                             query = query,
                             sortOrder = sortOrder,
                             filter = filter,
                         )
-                        if (filtered.isEmpty()) {
-                            val label = query.ifEmpty { stringResource(filter.labelRes) }
-                            StudentListNoResults(
-                                query = label,
-                                onClear = {
-                                    onClearSearch()
-                                    onFilterChange(StudentFilter.ALL)
-                                },
-                                onAdd = onAddStudent,
-                            )
-                        } else {
-                            val isFiltered = query.isNotEmpty() || filter != StudentFilter.ALL
-                            StudentListView(
-                                students = filtered,
-                                balances = balances,
-                                totalStudents = totalStudents,
-                                onClearSearch = onClearSearch,
-                                onResetFilter = { onFilterChange(StudentFilter.ALL) },
-                                isFiltered = isFiltered,
-                                onOpenStudentDetail = onOpenStudentDetail,
-                                onConfirmSwipe = onConfirmSwipe,
-                                onSwiped = onSwiped,
-                            )
-                        }
                     }
+                    val isFiltered = query.isNotEmpty() || filter != StudentFilter.ALL
+
+                    StudentListView(
+                        students = filtered,
+                        balances = balances,
+                        totalStudents = totalStudents,
+                        custodyTotalPaise = custodyTotalPaise,
+                        positiveBalances = positiveBalances,
+                        positiveCustodyTotalPaise = positiveCustodyTotalPaise,
+                        withBalanceCount = withBalanceCount,
+                        settledCount = settledCount,
+                        overdrawnCount = overdrawnCount,
+                        searchText = searchText,
+                        query = query,
+                        filter = filter,
+                        isFiltered = isFiltered,
+                        onSearchTextChange = onSearchTextChange,
+                        onClearSearch = onClearSearch,
+                        onFilterChange = onFilterChange,
+                        onResetFilter = { onFilterChange(StudentFilter.ALL) },
+                        onOpenStudentDetail = onOpenStudentDetail,
+                        onAddStudent = onAddStudent,
+                        onConfirmSwipe = onConfirmSwipe,
+                        onSwiped = onSwiped,
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StudentTopBar(
+    totalStudents: Int,
+    withBalanceCount: Int,
+    sortOrder: StudentSortOrder,
+    onOpenTagSummary: () -> Unit,
+    onSortOrderChange: (StudentSortOrder) -> Unit,
+) {
+    val palette = rememberLedgerPalette()
+    val tagDesc = stringResource(R.string.home_tags_summary)
+    val buttonShape = RoundedCornerShape(12.dp)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.background)
+            .statusBarsPadding()
+            .padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.students_title),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = HankenGrotesk,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.48).sp,
+                    color = palette.ink,
+                ),
+            )
+            if (totalStudents > 0) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(
+                        R.string.students_subtitle,
+                        totalStudents,
+                        withBalanceCount,
+                    ),
+                    color = palette.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = HankenGrotesk,
+                        fontSize = 12.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(buttonShape)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = tagDesc
+                    }
+                    .clickable(onClick = onOpenTagSummary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(buttonShape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.line, buttonShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Tag,
+                        contentDescription = null,
+                        tint = palette.ink,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+            StudentSortMenu(
+                current = sortOrder,
+                onSelect = onSortOrderChange,
+            )
         }
     }
 }
@@ -403,16 +460,28 @@ private fun StudentListView(
     students: List<Student>,
     balances: Map<String, PaiseBalance>,
     totalStudents: Int,
-    onClearSearch: () -> Unit,
-    onResetFilter: () -> Unit,
+    custodyTotalPaise: Int,
+    positiveBalances: List<Int>,
+    positiveCustodyTotalPaise: Long,
+    withBalanceCount: Int,
+    settledCount: Int,
+    overdrawnCount: Int,
+    searchText: String,
+    query: String,
+    filter: StudentFilter,
     isFiltered: Boolean,
+    onSearchTextChange: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onFilterChange: (StudentFilter) -> Unit,
+    onResetFilter: () -> Unit,
     onOpenStudentDetail: (Student) -> Unit,
+    onAddStudent: () -> Unit,
     onConfirmSwipe: suspend (Student, PaiseBalance) -> Boolean,
     onSwiped: (Student, Boolean) -> Unit,
 ) {
     val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
-    val cardRadius = spacing.radiusMd
+    val palette = rememberLedgerPalette()
+    val cardRadius = 18.dp
     var staggerEnabled by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
@@ -422,111 +491,154 @@ private fun StudentListView(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = spacing.bottomNavContentClearance),
+        contentPadding = PaddingValues(bottom = spacing.bottomNavContentClearance + 56.dp),
     ) {
-        if (isFiltered) {
-            item(key = "filter_status_indicator") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem()
-                        .padding(horizontal = spacing.md, vertical = spacing.xs),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.students_showing_of, students.size, totalStudents),
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    TextButton(
-                        onClick = {
-                            onClearSearch()
-                            onResetFilter()
-                        },
-                        contentPadding = PaddingValues(horizontal = spacing.sm),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_reset_filter),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        )
-                    }
-                }
-            }
-        } else {
-            item(key = "all_students_section_header") {
+        item(key = "students-hero") {
+            StudentsSummaryCard(
+                custodyTotalPaise = custodyTotalPaise,
+                positiveBalances = positiveBalances,
+                withBalanceCount = withBalanceCount,
+                settledCount = settledCount,
+                overdrawnCount = overdrawnCount,
+            )
+        }
+
+        item(key = "students-search") {
+            Spacer(modifier = Modifier.height(16.dp))
+            StudentSearchField(
+                value = searchText,
+                onValueChange = onSearchTextChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            )
+        }
+
+        item(key = "students-filters") {
+            Spacer(modifier = Modifier.height(12.dp))
+            StudentFilterRow(
+                currentFilter = filter,
+                totalCount = totalStudents,
+                withBalanceCount = withBalanceCount,
+                settledCount = settledCount,
+                overdrawnCount = overdrawnCount,
+                onFilterChange = onFilterChange,
+            )
+        }
+
+        item(key = "students-section-header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 20.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = stringResource(R.string.students_section_all).uppercase(Locale.ROOT),
+                    text = if (isFiltered) {
+                        stringResource(R.string.students_showing_of, students.size, totalStudents)
+                    } else {
+                        stringResource(R.string.students_section_all_count, students.size)
+                    }.uppercase(Locale.ROOT),
                     modifier = Modifier
-                        .animateItem()
-                        .padding(
-                            start = spacing.md + spacing.xs,
-                            end = spacing.md,
-                            top = spacing.xs,
-                            bottom = spacing.sm,
-                        )
+                        .weight(1f)
                         .semantics { heading() },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
+                        fontFamily = HankenGrotesk,
+                        color = palette.muted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.78.sp,
+                        fontFeatureSettings = "tnum",
                     ),
                 )
+                if (isFiltered) {
+                    Text(
+                        text = stringResource(R.string.action_reset_filter),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                onClearSearch()
+                                onResetFilter()
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = HankenGrotesk,
+                            color = palette.green,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                    )
+                }
             }
         }
-        itemsIndexed(
-            items = students,
-            key = { _, student -> student.id },
-        ) { index, student ->
-            val balance = balances[student.id] ?: PaiseBalance(0)
-            val isFirst = index == 0
-            val isLast = index == students.lastIndex
-            val itemShape = RoundedCornerShape(
-                topStart = if (isFirst) cardRadius else 0.dp,
-                topEnd = if (isFirst) cardRadius else 0.dp,
-                bottomStart = if (isLast) cardRadius else 0.dp,
-                bottomEnd = if (isLast) cardRadius else 0.dp,
-            )
 
-            Box(
-                modifier = Modifier
-                    .animateItem()
-                    .padding(horizontal = spacing.md)
-                    .groupedCardBorder(
-                        isFirst = isFirst,
-                        isLast = isLast,
-                        color = colorScheme.outlineVariant,
-                        strokeWidth = 1.dp,
-                        radius = cardRadius,
-                    ),
-            ) {
-                StudentSwipeTile(
-                    student = student,
-                    balance = balance,
-                    confirmSwipe = { onConfirmSwipe(student, balance) },
-                    onSwiped = { onSwiped(student, balance.paise != 0) },
-                    shape = itemShape,
+        if (students.isEmpty()) {
+            item(key = "students-no-results") {
+                val label = query.ifEmpty { stringResource(filter.labelRes) }
+                StudentListNoResults(
+                    query = label,
+                    onClear = {
+                        onClearSearch()
+                        onResetFilter()
+                    },
+                    onAdd = onAddStudent,
+                )
+            }
+        } else {
+            itemsIndexed(
+                items = students,
+                key = { _, student -> student.id },
+            ) { index, student ->
+                val balance = balances[student.id] ?: PaiseBalance(0)
+                val isFirst = index == 0
+                val isLast = index == students.lastIndex
+                val itemShape = RoundedCornerShape(
+                    topStart = if (isFirst) cardRadius else 0.dp,
+                    topEnd = if (isFirst) cardRadius else 0.dp,
+                    bottomStart = if (isLast) cardRadius else 0.dp,
+                    bottomEnd = if (isLast) cardRadius else 0.dp,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .animateItem()
+                        .padding(horizontal = 16.dp)
+                        .groupedCardBorder(
+                            isFirst = isFirst,
+                            isLast = isLast,
+                            color = palette.line,
+                            strokeWidth = 1.dp,
+                            radius = cardRadius,
+                        ),
                 ) {
-                    StaggeredEntrance(
-                        index = index,
-                        enabled = staggerEnabled,
+                    StudentSwipeTile(
+                        student = student,
+                        balance = balance,
+                        confirmSwipe = { onConfirmSwipe(student, balance) },
+                        onSwiped = { onSwiped(student, balance.paise != 0) },
+                        shape = itemShape,
                     ) {
-                        Column {
-                            StudentTile(
-                                student = student,
-                                balance = balance,
-                                onTap = { onOpenStudentDetail(student) },
-                            )
-                            if (!isLast) {
-                                HorizontalDivider(
-                                    color = colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                    thickness = 1.dp,
+                        StaggeredEntrance(
+                            index = index,
+                            enabled = staggerEnabled,
+                        ) {
+                            Column {
+                                StudentTile(
+                                    student = student,
+                                    balance = balance,
+                                    positiveCustodyTotalPaise = positiveCustodyTotalPaise,
+                                    onTap = { onOpenStudentDetail(student) },
                                 )
+                                if (!isLast) {
+                                    HorizontalDivider(
+                                        color = palette.line,
+                                        thickness = 1.dp,
+                                    )
+                                }
                             }
                         }
                     }
@@ -630,32 +742,6 @@ private fun StudentListEmptyPreview() {
             balances = emptyMap(),
             isLoading = false,
             errorMessage = null,
-            searchText = "",
-            query = "",
-            sortOrder = StudentSortOrder.RECENTLY_ACTIVE,
-            snackbarHostState = SnackbarHostState(),
-            onSearchTextChange = {},
-            onClearSearch = {},
-            onSortOrderChange = {},
-            onOpenTagSummary = {},
-            onOpenStudentDetail = {},
-            onAddStudent = {},
-            onConfirmSwipe = { _, _ -> false },
-            onSwiped = { _, _ -> },
-            onRetry = {},
-        )
-    }
-}
-
-@Preview
-@Composable
-private fun StudentListErrorPreview() {
-    DNledgerTheme {
-        StudentListContent(
-            students = emptyList(),
-            balances = emptyMap(),
-            isLoading = false,
-            errorMessage = "Database unavailable",
             searchText = "",
             query = "",
             sortOrder = StudentSortOrder.RECENTLY_ACTIVE,

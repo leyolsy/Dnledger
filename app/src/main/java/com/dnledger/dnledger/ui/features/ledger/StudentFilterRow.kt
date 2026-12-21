@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dnledger.dnledger.R
-import com.dnledger.dnledger.ui.theme.spacing
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
 
 @Composable
 internal fun StudentFilterRow(
@@ -47,7 +48,6 @@ internal fun StudentFilterRow(
     onFilterChange: (StudentFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val spacing = MaterialTheme.spacing
     val haptics = LocalHapticFeedback.current
 
     fun select(filter: StudentFilter) {
@@ -58,50 +58,51 @@ internal fun StudentFilterRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .selectableGroup()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = spacing.md),
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EditorialFilterPill(
+        StudentFilterPill(
             label = stringResource(
                 R.string.students_filter_count,
                 stringResource(R.string.students_filter_all),
                 totalCount,
             ),
             isSelected = currentFilter == StudentFilter.ALL,
-            isError = false,
+            isWarning = false,
             onClick = { select(StudentFilter.ALL) },
         )
-        EditorialFilterPill(
+        StudentFilterPill(
             label = stringResource(
                 R.string.students_filter_count,
                 stringResource(R.string.students_filter_with_balance),
                 withBalanceCount,
             ),
             isSelected = currentFilter == StudentFilter.WITH_BALANCE,
-            isError = false,
+            isWarning = false,
             onClick = { select(StudentFilter.WITH_BALANCE) },
         )
-        EditorialFilterPill(
+        StudentFilterPill(
             label = stringResource(
                 R.string.students_filter_count,
                 stringResource(R.string.students_filter_settled),
                 settledCount,
             ),
             isSelected = currentFilter == StudentFilter.SETTLED,
-            isError = false,
+            isWarning = false,
             onClick = { select(StudentFilter.SETTLED) },
         )
         if (overdrawnCount > 0) {
-            EditorialFilterPill(
+            StudentFilterPill(
                 label = stringResource(
                     R.string.students_filter_count,
                     stringResource(R.string.students_filter_overdrawn),
                     overdrawnCount,
                 ),
                 isSelected = currentFilter == StudentFilter.OVERDRAWN,
-                isError = true,
+                isWarning = true,
                 onClick = { select(StudentFilter.OVERDRAWN) },
             )
         }
@@ -109,40 +110,39 @@ internal fun StudentFilterRow(
 }
 
 @Composable
-private fun EditorialFilterPill(
+private fun StudentFilterPill(
     label: String,
     isSelected: Boolean,
-    isError: Boolean,
+    isWarning: Boolean,
     onClick: () -> Unit,
 ) {
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(spacing.radiusFull)
+    val palette = rememberLedgerPalette()
+    val shape = RoundedCornerShape(99.dp)
 
     val containerColor: Color
     val contentColor: Color
     val borderColor: Color
 
     when {
-        isError && isSelected -> {
-            containerColor = colorScheme.errorContainer
-            contentColor = colorScheme.onErrorContainer
-            borderColor = colorScheme.error.copy(alpha = 0.45f)
+        isWarning && isSelected -> {
+            containerColor = palette.amber
+            contentColor = Color.White
+            borderColor = palette.amber
         }
-        isError -> {
-            containerColor = colorScheme.surface
-            contentColor = colorScheme.error
-            borderColor = colorScheme.error.copy(alpha = 0.25f)
+        isWarning -> {
+            containerColor = palette.amberSoft
+            contentColor = palette.amber
+            borderColor = palette.amber.copy(alpha = 0.25f)
         }
         isSelected -> {
-            containerColor = colorScheme.primary
-            contentColor = colorScheme.onPrimary
-            borderColor = colorScheme.primary
+            containerColor = palette.ink
+            contentColor = palette.onInk
+            borderColor = palette.ink
         }
         else -> {
-            containerColor = colorScheme.surface
-            contentColor = colorScheme.onSurfaceVariant
-            borderColor = colorScheme.outlineVariant
+            containerColor = palette.surface
+            contentColor = palette.muted
+            borderColor = palette.line
         }
     }
 
@@ -151,7 +151,7 @@ private fun EditorialFilterPill(
             .heightIn(min = 32.dp)
             .clip(shape)
             .semantics {
-                role = Role.Tab
+                role = Role.RadioButton
                 selected = isSelected
             }
             .clickable(onClick = onClick),
@@ -160,15 +160,15 @@ private fun EditorialFilterPill(
         border = BorderStroke(1.dp, borderColor),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isError) {
+            if (isWarning) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(colorScheme.error),
+                        .background(if (isSelected) Color.White else palette.amber),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
@@ -176,9 +176,11 @@ private fun EditorialFilterPill(
                 text = label,
                 color = contentColor,
                 maxLines = 1,
+                softWrap = false,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 11.5.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontFamily = HankenGrotesk,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                 ),
             )
