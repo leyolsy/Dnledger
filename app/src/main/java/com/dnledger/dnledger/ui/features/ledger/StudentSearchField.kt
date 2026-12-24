@@ -1,7 +1,6 @@
 package com.dnledger.dnledger.ui.features.ledger
 
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -30,8 +29,7 @@ fun StudentSearchField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
-            .heightIn(min = 48.dp)
-            .imePadding(),
+            .heightIn(min = 48.dp),
         textStyle = MaterialTheme.typography.bodyMedium.copy(
             fontFamily = HankenGrotesk,
             fontSize = 14.sp,
