@@ -59,6 +59,7 @@ fun DetailShareContent(
     balance: PaiseBalance,
     transactions: List<Transaction>,
     onDismiss: () -> Unit,
+    onLoadStatementData: (suspend () -> Triple<Student, PaiseBalance, List<Transaction>>)? = null,
     onLaunchFailed: () -> Unit = {},
     onCopied: () -> Unit = {},
     onPdfFailed: () -> Unit = {},
@@ -94,20 +95,22 @@ fun DetailShareContent(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         scope.launch {
             try {
+                val (freshStudent, freshBalance, freshTransactions) =
+                    onLoadStatementData?.invoke() ?: Triple(student, balance, transactions)
                 val pdfBytes = StudentStatementPdfServiceBridge.generateStatement(
                     context = context,
-                    student = student,
-                    balance = balance,
-                    transactions = transactions,
+                    student = freshStudent,
+                    balance = freshBalance,
+                    transactions = freshTransactions,
                 )
                 val today = DateTimeFormatter.ISO_LOCAL_DATE.format(LocalDate.now())
-                val sanitized = Regex("[^a-zA-Z0-9_-]").replace(student.name, "_")
-                onDismiss()
+                val sanitized = Regex("[^a-zA-Z0-9_-]").replace(freshStudent.name, "_")
                 StudentStatementPdfServiceBridge.printStatementPdf(
                     context = context,
                     documentName = "statement-$sanitized-$today.pdf",
                     bytes = pdfBytes,
                 )
+                onDismiss()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

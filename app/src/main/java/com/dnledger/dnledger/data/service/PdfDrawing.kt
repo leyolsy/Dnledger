@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.os.Build
@@ -80,11 +78,12 @@ internal object PdfInk {
     val amber = Color.rgb(0x9A, 0x5A, 0x0B)        // #9A5A0B
     val amberSoft = Color.rgb(0xF5, 0xEB, 0xDD)    // #F5EBDD
     val onGreenMuted = Color.rgb(0xBF, 0xD7, 0xCA) // muted sage label on #14543A
-    val onGreenPill = Color.argb(46, 255, 255, 255)
-    val onGreenTrack = Color.argb(42, 255, 255, 255)
+    // Pre-blended solid RGB equivalents against #14543A (avoids SkPDF alpha-group glitches)
+    val onGreenPill = Color.rgb(0x3E, 0x72, 0x5D)
+    val onGreenTrack = Color.rgb(0x3A, 0x6F, 0x59)
     val onGreenSeg1 = Color.rgb(0xFF, 0xFF, 0xFF)
-    val onGreenSeg2 = Color.argb(165, 255, 255, 255)
-    val onGreenSeg3 = Color.argb(92, 255, 255, 255)
+    val onGreenSeg2 = Color.rgb(0xAC, 0xC3, 0xBA)
+    val onGreenSeg3 = Color.rgb(0x68, 0x91, 0x80)
 }
 
 internal data class PdfFonts(
@@ -272,18 +271,15 @@ internal fun Canvas.topRoundRect(
     radius: Float,
     fillColor: Int,
 ) {
-    val path = Path().apply {
-        addRoundRect(
-            RectF(x1, y1, x2, y2),
-            floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f),
-            Path.Direction.CW,
-        )
-    }
+    val safeR = radius.coerceAtMost(((y2 - y1) / 2f).coerceAtLeast(0f))
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = fillColor
         style = Paint.Style.FILL
     }
-    drawPath(path, paint)
+    drawRoundRect(x1, y1, x2, y2, safeR, safeR, paint)
+    if (safeR > 0f && y2 - safeR > y1) {
+        drawRect(x1, y2 - safeR, x2, y2, paint)
+    }
 }
 
 internal fun Canvas.bottomRoundRect(
@@ -294,18 +290,15 @@ internal fun Canvas.bottomRoundRect(
     radius: Float,
     fillColor: Int,
 ) {
-    val path = Path().apply {
-        addRoundRect(
-            RectF(x1, y1, x2, y2),
-            floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius),
-            Path.Direction.CW,
-        )
-    }
+    val safeR = radius.coerceAtMost(((y2 - y1) / 2f).coerceAtLeast(0f))
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = fillColor
         style = Paint.Style.FILL
     }
-    drawPath(path, paint)
+    drawRoundRect(x1, y1, x2, y2, safeR, safeR, paint)
+    if (safeR > 0f && y1 + safeR < y2) {
+        drawRect(x1, y1, x2, y1 + safeR, paint)
+    }
 }
 
 internal fun Canvas.hairline(
@@ -350,20 +343,23 @@ internal fun Canvas.drawPill(
     height: Float = 13.5f,
     numeric: Boolean = false,
     weight: PdfWeight = PdfWeight.Semibold,
+    maxWidth: Float? = null,
 ): Float {
     val paint = pdfPaint(fonts, fontSize, textColor, weight = weight, numeric = numeric, align = Paint.Align.CENTER)
-    val pillW = paint.measureText(text) + padH * 2f
+    val label = if (maxWidth != null) paint.fitted(text, (maxWidth - padH * 2f).coerceAtLeast(8f)) else text
+    val pillW = paint.measureText(label) + padH * 2f
     val x1 = if (alignRight) anchorX - pillW else anchorX
     val x2 = x1 + pillW
     val y1 = centerY - height / 2f
     val y2 = y1 + height
     roundCard(x1, y1, x2, y2, bgColor, borderColor = borderColor, radius = height / 2f, borderWidth = 0.5f)
-    drawText(text, (x1 + x2) / 2f, paint.centeredBaseline(centerY), paint)
+    drawText(label, (x1 + x2) / 2f, paint.centeredBaseline(centerY), paint)
     return pillW
 }
 
 /**
  * DNledger signature allocation bar: thin pill track divided into weighted segments with crisp gaps.
+ * Uses plain drawRoundRect calls (no clipPath) for maximum Android SkPDF compatibility.
  */
 internal fun Canvas.drawAllocationBar(
     x: Float,
@@ -380,28 +376,29 @@ internal fun Canvas.drawAllocationBar(
         roundCard(x, y, x + width, y + height, trackColor, radius = radius)
         return
     }
+    if (positive.size == 1) {
+        roundCard(x, y, x + width, y + height, positive[0].second, radius = radius)
+        return
+    }
     val total = positive.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(1e-6f)
     val rawFractions = positive.map { (it.first / total).coerceAtLeast(0.03f) }
     val normSum = rawFractions.sum()
     val totalGap = gap * (positive.size - 1)
     val usableW = (width - totalGap).coerceAtLeast(0f)
 
-    save()
-    val clipPath = Path().apply {
-        addRoundRect(RectF(x, y, x + width, y + height), radius, radius, Path.Direction.CW)
-    }
-    clipPath(clipPath)
     var curX = x
     positive.forEachIndexed { idx, (_, color) ->
         val segW = if (idx == positive.lastIndex) {
-            (x + width - curX).coerceAtLeast(0f)
+            (x + width - curX).coerceAtLeast(height)
         } else {
-            usableW * (rawFractions[idx] / normSum)
+            (usableW * (rawFractions[idx] / normSum)).coerceAtLeast(height)
         }
-        fillRect(curX, y, curX + segW, y + height, color)
-        curX += segW + gap
+        val segRight = (curX + segW).coerceAtMost(x + width)
+        if (segRight > curX) {
+            roundCard(curX, y, segRight, y + height, color, radius = radius)
+        }
+        curX = segRight + gap
     }
-    restore()
 }
 
 internal fun Canvas.drawSplitBar(
@@ -531,12 +528,14 @@ internal class PdfTableFrame(
 
     fun closeSlice() {
         val top = sliceTopY ?: return
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = PdfInk.line
-            style = Paint.Style.STROKE
-            strokeWidth = 0.65f
+        if (layout.y > top) {
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = PdfInk.line
+                style = Paint.Style.STROKE
+                strokeWidth = 0.65f
+            }
+            layout.canvas.drawRoundRect(left, top, right, layout.y, radius, radius, strokePaint)
         }
-        layout.canvas.drawRoundRect(left, top, right, layout.y, radius, radius, strokePaint)
         sliceTopY = null
         rowsInSlice = 0
     }

@@ -376,7 +376,14 @@ object StudentStatementPdfService {
             )
 
             if (entriesDesc.isEmpty()) {
-                drawEmptyBox(layout, fonts, "No active payment records found for this student account.")
+                val voidedCount = transactions.count { it.isVoided }
+                val emptyMessage = if (voidedCount > 0) {
+                    val unit = if (voidedCount == 1) "entry" else "entries"
+                    "No active payment records found ($voidedCount voided $unit excluded)."
+                } else {
+                    "No active payment records found for this student account."
+                }
+                drawEmptyBox(layout, fonts, emptyMessage)
                 layout.advance(18f)
             } else {
                 val frame = PdfTableFrame(
@@ -399,8 +406,10 @@ object StudentStatementPdfService {
                     ).joinToString(" · ")
 
                     val colW = tableLayout.cellWidth(3)
-                    val tagPillW = if (tagText != null) tagTextPaint.measureText(tagText) + 9f else 0f
-                    val firstLineW = if (tagText != null) (colW - tagPillW - 4.5f).coerceAtLeast(36f) else colW
+                    val maxTagW = colW * 0.45f
+                    val fittedTag = tagText?.let { tagTextPaint.fitted(it, (maxTagW - 9f).coerceAtLeast(10f)) }
+                    val tagPillW = if (fittedTag != null) tagTextPaint.measureText(fittedTag) + 9f else 0f
+                    val firstLineW = if (fittedTag != null) (colW - tagPillW - 4.5f).coerceAtLeast(32f) else colW
                     val wrappedLines = wrapTextLines(noteBody, notePaint, firstLineW, colW, maxLines = 2)
                     val isTwoLineNote = wrappedLines.size >= 2
                     val rowH = if (isTwoLineNote) 33f else 26.5f
@@ -451,18 +460,19 @@ object StudentStatementPdfService {
                     // Note / Tag / Ref
                     val noteX = tableLayout.cellX(3)
                     val line1CenterY = if (isTwoLineNote) centerY - 4.4f else centerY
-                    if (tagText != null) {
+                    if (fittedTag != null) {
                         val pillW = rowCanvas.drawPill(
                             fonts = fonts,
                             anchorX = noteX,
                             centerY = line1CenterY,
-                            text = tagText,
+                            text = fittedTag,
                             bgColor = PdfInk.neutralSoft,
                             textColor = PdfInk.ink,
                             fontSize = 5.8f,
                             padH = 4.5f,
                             height = 10.5f,
                             weight = PdfWeight.Medium,
+                            maxWidth = maxTagW,
                         )
                         if (wrappedLines.isNotEmpty()) {
                             rowCanvas.drawText(

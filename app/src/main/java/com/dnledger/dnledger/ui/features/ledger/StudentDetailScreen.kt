@@ -261,14 +261,23 @@ fun StudentDetailScreen(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         scope.launch {
             try {
-                AppLogger.pdf("Exporting student payment statement for ${current.id.take(8)}")
+                // Always fetch authoritative student, balance, and transactions directly from Room
+                // so PDFs are never generated with an empty/stale Flow snapshot.
+                val freshStudent = viewModel.getStudent(current.id) ?: current
+                val freshTransactions = viewModel.getTransactions(current.id)
+                val freshBalance = viewModel.getBalance(current.id)
+                val activeCount = freshTransactions.count { !it.isVoided }
+                AppLogger.pdf(
+                    "Exporting statement for ${freshStudent.id.take(8)}: " +
+                        "total=${freshTransactions.size}, active=$activeCount, voided=${freshTransactions.size - activeCount}",
+                )
                 val pdfBytes = StudentStatementPdfService.generateStatement(
                     context = context,
-                    student = current,
-                    balance = viewModel.cachedBalance(current.id),
-                    transactions = transactions,
+                    student = freshStudent,
+                    balance = freshBalance,
+                    transactions = freshTransactions,
                 )
-                val safeName = Regex("[^a-zA-Z0-9_-]").replace(current.name, "_")
+                val safeName = Regex("[^a-zA-Z0-9_-]").replace(freshStudent.name, "_")
                 val today = LocalDate.now(ZoneId.systemDefault()).toString()
                 StudentStatementPdfService.printStatementPdf(
                     context = context,
@@ -544,6 +553,12 @@ fun StudentDetailScreen(
                 student = current,
                 balance = balance,
                 transactions = transactions,
+                onLoadStatementData = {
+                    val freshStudent = viewModel.getStudent(current.id) ?: current
+                    val freshTransactions = viewModel.getTransactions(current.id)
+                    val freshBalance = viewModel.getBalance(current.id)
+                    Triple(freshStudent, freshBalance, freshTransactions)
+                },
                 onDismiss = { showShareSheet = false },
                 onLaunchFailed = {
                     scope.launch {

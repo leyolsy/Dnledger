@@ -129,12 +129,24 @@ class DashboardViewModel(
             }
 
         val current = uiState.value
+        val freshCustodyTotal = PaiseBalance(balances.values.sumOf { it.paise })
+        var freshOwesMe = 0
+        var freshIOwe = 0
+        for (reportItem in personalItems) {
+            if (reportItem.remainingPaise > 0) {
+                if (reportItem.item.direction == PersonalDirection.OWES_ME) {
+                    freshOwesMe += reportItem.remainingPaise
+                } else {
+                    freshIOwe += reportItem.remainingPaise
+                }
+            }
+        }
         return SummaryReportData(
             generatedAt = Instant.now(),
-            custodyTotal = current.custodyTotal,
+            custodyTotal = freshCustodyTotal,
             personalCashOnHand = current.personalCashOnHand,
-            owesMeTotal = current.owesMeTotal,
-            iOweTotal = current.iOweTotal,
+            owesMeTotal = freshOwesMe,
+            iOweTotal = freshIOwe,
             students = studentItems,
             personalItems = personalItems,
             recentTransactions = transactionItems,
