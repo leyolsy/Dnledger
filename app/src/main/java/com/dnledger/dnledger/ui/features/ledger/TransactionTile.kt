@@ -7,13 +7,16 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,12 +39,11 @@ import com.dnledger.dnledger.domain.model.TransactionType
 import com.dnledger.dnledger.domain.util.AppCurrency
 import com.dnledger.dnledger.domain.util.AppDate
 import com.dnledger.dnledger.ui.icons.AppIcons
-import com.dnledger.dnledger.ui.theme.AmountTextStyles
 import com.dnledger.dnledger.ui.theme.DNledgerTheme
-import com.dnledger.dnledger.ui.theme.spacing
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import java.time.Instant
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionTile(
     transaction: Transaction,
@@ -49,26 +51,25 @@ fun TransactionTile(
     studentName: String? = null,
     showTime: Boolean = false,
     showDate: Boolean = true,
+    dayGrouped: Boolean = false,
     inlineNote: Boolean = false,
-    squareBadge: Boolean = false,
     onTap: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     onTagTap: ((String) -> Unit)? = null,
 ) {
-    val spacing = MaterialTheme.spacing
-    val colorScheme = MaterialTheme.colorScheme
+    val palette = rememberLedgerPalette()
     val isVoided = transaction.isVoided
     val isCredit = transaction.isCredit
 
     val accentColor = when {
-        isVoided -> colorScheme.onSurfaceVariant
-        isCredit -> colorScheme.tertiary
-        else -> colorScheme.error
+        isVoided -> palette.muted
+        isCredit -> palette.green
+        else -> palette.amber
     }
-    val badgeBgColor = when {
-        isVoided -> colorScheme.surfaceContainerLow
-        isCredit -> colorScheme.tertiaryContainer
-        else -> colorScheme.errorContainer
+    val tileBgColor = when {
+        isVoided -> palette.shareTrack
+        isCredit -> palette.greenSoft
+        else -> palette.amberSoft
     }
     val displayPaise = if (isVoided) 0 else transaction.signedAmountPaise
     val effectiveTap = onTap ?: onLongPress
@@ -83,26 +84,30 @@ fun TransactionTile(
         Modifier
     }
 
-    val badgeShape = if (squareBadge) RoundedCornerShape(10.dp) else CircleShape
-    val rowVerticalPadding = if (inlineNote) 12.dp else spacing.sm
+    val titleText = studentName ?: transaction.type.label
+    val note = transaction.note?.takeIf { it.isNotBlank() }
+    val timeLabel = when {
+        !showDate && !dayGrouped -> null
+        dayGrouped && showTime -> AppDate.formatTimeOnly(transaction.date)
+        dayGrouped -> null
+        showTime -> AppDate.formatWithTime(transaction.date)
+        else -> AppDate.formatShort(transaction.date)
+    }
 
     Row(
         modifier = modifier
-            .then(if (!inlineNote) Modifier.clip(RoundedCornerShape(spacing.radiusMd)) else Modifier)
+            .fillMaxWidth()
             .then(interactionModifier)
-            .padding(
-                horizontal = if (inlineNote) spacing.md else 0.dp,
-                vertical = rowVerticalPadding,
-            ),
+            .defaultMinSize(minHeight = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .background(
-                    if (squareBadge) badgeBgColor else accentColor.copy(alpha = 0.12f),
-                    badgeShape,
-                ),
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tileBgColor),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -112,41 +117,30 @@ fun TransactionTile(
                 tint = accentColor,
             )
         }
-        Spacer(modifier = Modifier.width(if (inlineNote) 14.dp else spacing.md))
+
         Column(modifier = Modifier.weight(1f)) {
-            if (studentName != null) {
-                Text(
-                    text = studentName,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = colorScheme.onSurface,
-                        fontSize = if (inlineNote) 14.5.sp else 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                )
-                Spacer(modifier = Modifier.height(if (inlineNote) 2.dp else spacing.xxs))
-            }
-            val note = transaction.note
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = transaction.type.label,
+                    text = titleText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
+                    textDecoration = if (isVoided && studentName == null) TextDecoration.LineThrough else null,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = HankenGrotesk,
+                        color = if (isVoided) palette.muted else palette.ink,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
                     ),
                 )
                 if (isVoided) {
-                    Spacer(modifier = Modifier.width(6.dp))
                     TileTag(
                         label = "Voided",
-                        color = colorScheme.outline,
-                        bgColor = colorScheme.surfaceContainer,
+                        color = palette.muted,
+                        bgColor = palette.shareTrack,
                     )
                 }
                 if (!isVoided &&
@@ -154,31 +148,19 @@ fun TransactionTile(
                     transaction.paymentMode != null
                 ) {
                     val mode = transaction.paymentMode!!
-                    Spacer(modifier = Modifier.width(6.dp))
-                    val modeColor = if (mode == PaymentMode.ONLINE) {
-                        colorScheme.primary
-                    } else {
-                        colorScheme.onSurface
-                    }
-                    val modeBg = if (mode == PaymentMode.ONLINE) {
-                        colorScheme.tertiaryContainer
-                    } else {
-                        colorScheme.surfaceContainer
-                    }
                     TileTag(
                         label = mode.label,
-                        color = modeColor,
-                        bgColor = if (inlineNote) modeBg else modeColor.copy(alpha = 0.12f),
+                        color = if (mode == PaymentMode.ONLINE) palette.green else palette.ink,
+                        bgColor = if (mode == PaymentMode.ONLINE) palette.greenSoft else palette.shareTrack,
                     )
                 }
                 val tag = transaction.tag
                 if (!isVoided && !tag.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(6.dp))
                     val tagInteraction = remember { MutableInteractionSource() }
                     TileTag(
                         label = "#$tag",
-                        color = colorScheme.secondary,
-                        bgColor = colorScheme.secondaryContainer,
+                        color = palette.ink,
+                        bgColor = palette.shareTrack,
                         modifier = if (onTagTap != null) {
                             Modifier.combinedClickable(
                                 interactionSource = tagInteraction,
@@ -190,50 +172,42 @@ fun TransactionTile(
                         },
                     )
                 }
-                if (inlineNote && !note.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "· $note",
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                        ),
-                    )
-                }
             }
-            if (!inlineNote && !note.isNullOrBlank()) {
+
+            val subtitleParts = buildList {
+                if (studentName != null) add(transaction.type.label)
+                if (note != null) add(note)
+                if (timeLabel != null) add(timeLabel)
+            }
+            if (subtitleParts.isNotEmpty() || (inlineNote && note != null)) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = note,
+                    text = subtitleParts.joinToString(" · "),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        color = colorScheme.onSurfaceVariant,
-                    ),
-                )
-            }
-            if (showDate) {
-                Text(
-                    text = if (showTime) {
-                        AppDate.formatWithTime(transaction.date)
-                    } else {
-                        AppDate.formatShort(transaction.date)
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = colorScheme.onSurfaceVariant,
+                        fontFamily = HankenGrotesk,
+                        color = palette.muted,
                         fontSize = 12.sp,
+                        fontFeatureSettings = "tnum",
                     ),
                 )
             }
         }
-        Spacer(modifier = Modifier.width(spacing.sm))
+
+        Spacer(modifier = Modifier.width(4.dp))
+
         Text(
             text = AppCurrency.formatPaise(displayPaise),
+            maxLines = 1,
+            softWrap = false,
             textDecoration = if (isVoided) TextDecoration.LineThrough else null,
-            style = AmountTextStyles.small.copy(
-                color = if (isVoided) colorScheme.outline else accentColor,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = HankenGrotesk,
+                color = if (isVoided) palette.muted else accentColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
             ),
         )
     }
@@ -243,19 +217,20 @@ fun TransactionTile(
 private fun TileTag(
     label: String,
     color: Color,
+    bgColor: Color,
     modifier: Modifier = Modifier,
-    bgColor: Color = color.copy(alpha = 0.12f),
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bgColor)
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+            .padding(horizontal = 7.dp, vertical = 1.5.dp),
     ) {
         Text(
             text = label,
             maxLines = 1,
             style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = HankenGrotesk,
                 color = color,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -264,7 +239,7 @@ private fun TileTag(
     }
 }
 
-@Preview
+@Preview(showBackground = true)
 @Composable
 private fun TransactionTileReceivedPreview() {
     DNledgerTheme {
@@ -273,34 +248,36 @@ private fun TransactionTileReceivedPreview() {
                 id = "t1",
                 studentId = "s1",
                 type = TransactionType.RECEIVED,
-                amountPaise = 125000,
-                note = "Exam fees",
+                amountPaise = 100000,
                 source = "online",
                 date = Instant.now(),
                 createdAt = Instant.now(),
                 isVoided = false,
-                tag = "Exam",
+                tag = "Classfund",
             ),
             showTime = true,
+            dayGrouped = true,
         )
     }
 }
 
-@Preview
+@Preview(showBackground = true)
 @Composable
-private fun TransactionTileVoidedPreview() {
+private fun TransactionTileGivenPreview() {
     DNledgerTheme {
         TransactionTile(
             transaction = Transaction(
                 id = "t2",
                 studentId = "s1",
                 type = TransactionType.GIVEN,
-                amountPaise = 60000,
+                amountPaise = 38000,
+                note = "Magz etc",
                 date = Instant.now(),
                 createdAt = Instant.now(),
-                isVoided = true,
+                isVoided = false,
             ),
             showTime = true,
+            dayGrouped = true,
         )
     }
 }

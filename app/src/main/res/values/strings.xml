@@ -101,8 +101,27 @@
     <!-- Student Detail -->
     <string name="detail_fix_balance">Fix balance</string>
     <string name="detail_statement_pdf">Payment statement (PDF)</string>
+    <string name="detail_more_options">More options</string>
     <string name="detail_archive_student">Archive student</string>
     <string name="detail_delete_student">Delete student</string>
+    <string name="detail_held_balance">Held balance</string>
+    <string name="detail_overdrawn_balance">Overdrawn balance</string>
+    <string name="detail_settled_balance">Balance</string>
+    <string name="detail_total_custody">Total custody</string>
+    <string name="detail_total_in">In</string>
+    <string name="detail_total_out">Out</string>
+    <string name="detail_of_custody">%1$d%% of custody</string>
+    <string name="detail_of_custody_less_than_one">&lt;1%% of custody</string>
+    <string name="detail_overdrawn_warning">Returned more than received — review entries</string>
+    <string name="detail_history_section">History</string>
+    <string name="detail_history_section_count">History · %1$d</string>
+    <string name="detail_history_hint">Tap an entry to void or restore</string>
+    <string name="detail_empty_title">No transactions yet</string>
+    <string name="detail_empty_hint">Record a received or returned entry below.</string>
+    <string name="detail_empty_filtered_title">No matching entries</string>
+    <string name="detail_empty_filtered_hint">Try switching the filter back to All.</string>
+    <string name="detail_action_returned">Returned</string>
+    <string name="detail_action_received">Received</string>
     <string name="detail_void_title">Void Transaction</string>
     <string name="detail_void_message">Void this %1$s of %2$s? It stops counting, but stays in the history.</string>
     <string name="detail_voided_snackbar">Voided %1$s of %2$s</string>

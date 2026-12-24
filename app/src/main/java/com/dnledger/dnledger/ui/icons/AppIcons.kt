@@ -298,6 +298,14 @@ object AppIcons {
         "M10 14 21 3",
         "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
     )
+    val MoreVertical: ImageVector = lucide(
+        "lucide-ellipsis-vertical",
+        filled = listOf(
+            "M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+            "M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+            "M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+        ),
+    )
 
     private fun lucide(
         name: String,

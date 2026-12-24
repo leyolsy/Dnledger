@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.os.Build
@@ -30,11 +32,23 @@ import java.util.Locale
 private val PdfDateTimeFormat: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH)
 
+private val PdfShortDateFormat: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)
+
+private val PdfTimeFormat: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH)
+
 private val PdfDateFormat: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ENGLISH)
 
 internal fun pdfDateTime(instant: Instant): String =
     PdfDateTimeFormat.format(instant.atZone(ZoneId.systemDefault()))
+
+internal fun pdfShortDate(instant: Instant): String =
+    PdfShortDateFormat.format(instant.atZone(ZoneId.systemDefault()))
+
+internal fun pdfTime(instant: Instant): String =
+    PdfTimeFormat.format(instant.atZone(ZoneId.systemDefault()))
 
 internal fun pdfDate(instant: Instant): String =
     PdfDateFormat.format(instant.atZone(ZoneId.systemDefault()))
@@ -43,60 +57,173 @@ internal object PdfPage {
     const val WIDTH = 595
     const val HEIGHT = 842
     const val MARGIN = 32f
-    const val BODY_TOP = 66f
-    const val BODY_BOTTOM = 792f
+    const val RIGHT = 563f
+    const val CONTENT_WIDTH = 531f
+    const val BODY_TOP = 64f
+    const val BODY_BOTTOM = 794f
 }
 
+/**
+ * DNledger calm ledger palette aligned with DESIGN.md (light print theme).
+ * Amber represents outgoing money, payables, and attention — never red.
+ */
 internal object PdfInk {
-    val textPrimary = Color.rgb(15, 23, 42)
-    val textSecondary = Color.rgb(100, 116, 139)
-    val navyBrand = Color.rgb(30, 41, 59)
-    val surfaceLight = Color.rgb(248, 250, 252)
-    val borderSubtle = Color.rgb(226, 232, 240)
-    val emeraldGreen = Color.rgb(5, 150, 105)
-    val crimsonRed = Color.rgb(220, 38, 38)
-    val emeraldTint = Color.rgb(236, 253, 245)
-    val crimsonTint = Color.rgb(254, 242, 242)
-    val blueTint = Color.rgb(239, 246, 255)
-    const val white = -1
+    val bg = Color.rgb(0xF3, 0xF4, 0xF1)           // #F3F4F1
+    val white = Color.rgb(0xFF, 0xFF, 0xFF)        // #FFFFFF
+    val surfaceSubtle = Color.rgb(0xF6, 0xF7, 0xF4) // #F6F7F4
+    val neutralSoft = Color.rgb(0xEE, 0xF0, 0xEC)  // #EEF0EC
+    val ink = Color.rgb(0x18, 0x20, 0x1B)          // #18201B
+    val muted = Color.rgb(0x6A, 0x71, 0x6C)        // #6A716C
+    val line = Color.rgb(0xE3, 0xE6, 0xE1)         // #E3E6E1
+    val green = Color.rgb(0x14, 0x54, 0x3A)        // #14543A
+    val greenSoft = Color.rgb(0xE4, 0xEE, 0xE8)    // #E4EEE8
+    val amber = Color.rgb(0x9A, 0x5A, 0x0B)        // #9A5A0B
+    val amberSoft = Color.rgb(0xF5, 0xEB, 0xDD)    // #F5EBDD
+    val onGreenMuted = Color.rgb(0xBF, 0xD7, 0xCA) // muted sage label on #14543A
+    val onGreenPill = Color.argb(46, 255, 255, 255)
+    val onGreenTrack = Color.argb(42, 255, 255, 255)
+    val onGreenSeg1 = Color.rgb(0xFF, 0xFF, 0xFF)
+    val onGreenSeg2 = Color.argb(165, 255, 255, 255)
+    val onGreenSeg3 = Color.argb(92, 255, 255, 255)
 }
 
 internal data class PdfFonts(
     val regular: Typeface,
+    val medium: Typeface,
+    val semibold: Typeface,
     val bold: Typeface,
+    val numRegular: Typeface,
+    val numMedium: Typeface,
+    val numBold: Typeface,
     val canRenderRupee: Boolean,
 )
 
 internal fun loadPdfFonts(context: Context): PdfFonts {
-    val regular = runCatching { ResourcesCompat.getFont(context, R.font.ibm_plex_sans_regular) }.getOrNull()
-    val bold = runCatching { ResourcesCompat.getFont(context, R.font.ibm_plex_sans_bold) }.getOrNull()
-    if (regular != null && bold != null) {
-        return PdfFonts(regular, bold, canRenderRupee = true)
+    val hRegular = runCatching { ResourcesCompat.getFont(context, R.font.hanken_grotesk_regular) }.getOrNull()
+    val hMedium = runCatching { ResourcesCompat.getFont(context, R.font.hanken_grotesk_medium) }.getOrNull()
+    val hSemibold = runCatching { ResourcesCompat.getFont(context, R.font.hanken_grotesk_semibold) }.getOrNull()
+    val hBold = runCatching { ResourcesCompat.getFont(context, R.font.hanken_grotesk_bold) }.getOrNull()
+
+    val iRegular = runCatching { ResourcesCompat.getFont(context, R.font.ibm_plex_sans_regular) }.getOrNull()
+    val iMedium = runCatching { ResourcesCompat.getFont(context, R.font.ibm_plex_sans_medium) }.getOrNull()
+    val iBold = runCatching { ResourcesCompat.getFont(context, R.font.ibm_plex_sans_bold) }.getOrNull()
+
+    if (iRegular != null && iBold != null) {
+        val uiReg = hRegular ?: iRegular
+        val uiMed = hMedium ?: iMedium ?: uiReg
+        val uiSemi = hSemibold ?: hBold ?: iBold
+        val uiBold = hBold ?: iBold
+        return PdfFonts(
+            regular = uiReg,
+            medium = uiMed,
+            semibold = uiSemi,
+            bold = uiBold,
+            numRegular = iRegular,
+            numMedium = iMedium ?: iRegular,
+            numBold = iBold,
+            canRenderRupee = true,
+        )
     }
+    val sysReg = Typeface.create("sans-serif", Typeface.NORMAL)
+    val sysBold = Typeface.create("sans-serif", Typeface.BOLD)
     return PdfFonts(
-        regular = Typeface.create("sans-serif", Typeface.NORMAL),
-        bold = Typeface.create("sans-serif", Typeface.BOLD),
+        regular = sysReg,
+        medium = sysReg,
+        semibold = sysBold,
+        bold = sysBold,
+        numRegular = sysReg,
+        numMedium = sysReg,
+        numBold = sysBold,
         canRenderRupee = false,
     )
+}
+
+internal enum class PdfWeight {
+    Regular,
+    Medium,
+    Semibold,
+    Bold,
 }
 
 internal fun pdfPaint(
     fonts: PdfFonts,
     size: Float,
     color: Int,
-    bold: Boolean = false,
+    weight: PdfWeight = PdfWeight.Regular,
+    numeric: Boolean = false,
+    letterSpacing: Float = 0f,
+    align: Paint.Align = Paint.Align.LEFT,
+    strikeThru: Boolean = false,
 ): TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-    typeface = if (bold) fonts.bold else fonts.regular
+    typeface = if (numeric) {
+        when (weight) {
+            PdfWeight.Regular -> fonts.numRegular
+            PdfWeight.Medium -> fonts.numMedium
+            PdfWeight.Semibold, PdfWeight.Bold -> fonts.numBold
+        }
+    } else {
+        when (weight) {
+            PdfWeight.Regular -> fonts.regular
+            PdfWeight.Medium -> fonts.medium
+            PdfWeight.Semibold -> fonts.semibold
+            PdfWeight.Bold -> fonts.bold
+        }
+    }
     textSize = size
     this.color = color
+    this.letterSpacing = letterSpacing
+    this.textAlign = align
+    this.isStrikeThruText = strikeThru
 }
 
 internal fun TextPaint.fitted(text: String, maxWidth: Float): String =
-    if (measureText(text) <= maxWidth) {
+    if (maxWidth <= 0f || measureText(text) <= maxWidth) {
         text
     } else {
         TextUtils.ellipsize(text, this, maxWidth, TextUtils.TruncateAt.END).toString()
     }
+
+internal fun TextPaint.centeredBaseline(centerY: Float): Float {
+    val fm = fontMetrics
+    return centerY - (fm.ascent + fm.descent) / 2f
+}
+
+internal fun wrapTextLines(
+    text: String,
+    paint: TextPaint,
+    firstLineWidth: Float,
+    otherLineWidth: Float,
+    maxLines: Int = 2,
+): List<String> {
+    if (text.isEmpty() || maxLines <= 0) return emptyList()
+    val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return emptyList()
+
+    val lines = mutableListOf<String>()
+    var idx = 0
+    while (idx < words.size && lines.size < maxLines) {
+        val avail = if (lines.isEmpty()) firstLineWidth else otherLineWidth
+        val isLastAllowed = lines.size == maxLines - 1
+        if (isLastAllowed) {
+            val rest = words.subList(idx, words.size).joinToString(" ")
+            lines.add(paint.fitted(rest, avail))
+            break
+        }
+        var line = words[idx]
+        idx++
+        while (idx < words.size) {
+            val candidate = "$line ${words[idx]}"
+            if (paint.measureText(candidate) <= avail) {
+                line = candidate
+                idx++
+            } else {
+                break
+            }
+        }
+        lines.add(paint.fitted(line, avail))
+    }
+    return lines
+}
 
 internal fun Canvas.fillRect(
     x1: Float,
@@ -119,8 +246,8 @@ internal fun Canvas.roundCard(
     y2: Float,
     fillColor: Int,
     borderColor: Int? = null,
-    radius: Float = 4f,
-    borderWidth: Float = 0.5f,
+    radius: Float = 6f,
+    borderWidth: Float = 0.65f,
 ) {
     val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = fillColor
@@ -137,15 +264,60 @@ internal fun Canvas.roundCard(
     }
 }
 
+internal fun Canvas.topRoundRect(
+    x1: Float,
+    y1: Float,
+    x2: Float,
+    y2: Float,
+    radius: Float,
+    fillColor: Int,
+) {
+    val path = Path().apply {
+        addRoundRect(
+            RectF(x1, y1, x2, y2),
+            floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f),
+            Path.Direction.CW,
+        )
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fillColor
+        style = Paint.Style.FILL
+    }
+    drawPath(path, paint)
+}
+
+internal fun Canvas.bottomRoundRect(
+    x1: Float,
+    y1: Float,
+    x2: Float,
+    y2: Float,
+    radius: Float,
+    fillColor: Int,
+) {
+    val path = Path().apply {
+        addRoundRect(
+            RectF(x1, y1, x2, y2),
+            floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius),
+            Path.Direction.CW,
+        )
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fillColor
+        style = Paint.Style.FILL
+    }
+    drawPath(path, paint)
+}
+
 internal fun Canvas.hairline(
     x1: Float,
     x2: Float,
     y: Float,
-    color: Int = PdfInk.borderSubtle,
+    color: Int = PdfInk.line,
+    strokeWidth: Float = 0.6f,
 ) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
-        strokeWidth = 0.5f
+        this.strokeWidth = strokeWidth
     }
     drawLine(x1, y, x2, y, paint)
 }
@@ -154,13 +326,122 @@ internal fun Canvas.divider(
     x: Float,
     y1: Float,
     y2: Float,
-    color: Int = PdfInk.borderSubtle,
+    color: Int = PdfInk.line,
+    strokeWidth: Float = 0.6f,
 ) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
-        strokeWidth = 0.5f
+        this.strokeWidth = strokeWidth
     }
     drawLine(x, y1, x, y2, paint)
+}
+
+internal fun Canvas.drawPill(
+    fonts: PdfFonts,
+    anchorX: Float,
+    centerY: Float,
+    text: String,
+    bgColor: Int,
+    textColor: Int,
+    borderColor: Int? = null,
+    alignRight: Boolean = false,
+    fontSize: Float = 6.2f,
+    padH: Float = 6.5f,
+    height: Float = 13.5f,
+    numeric: Boolean = false,
+    weight: PdfWeight = PdfWeight.Semibold,
+): Float {
+    val paint = pdfPaint(fonts, fontSize, textColor, weight = weight, numeric = numeric, align = Paint.Align.CENTER)
+    val pillW = paint.measureText(text) + padH * 2f
+    val x1 = if (alignRight) anchorX - pillW else anchorX
+    val x2 = x1 + pillW
+    val y1 = centerY - height / 2f
+    val y2 = y1 + height
+    roundCard(x1, y1, x2, y2, bgColor, borderColor = borderColor, radius = height / 2f, borderWidth = 0.5f)
+    drawText(text, (x1 + x2) / 2f, paint.centeredBaseline(centerY), paint)
+    return pillW
+}
+
+/**
+ * DNledger signature allocation bar: thin pill track divided into weighted segments with crisp gaps.
+ */
+internal fun Canvas.drawAllocationBar(
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+    segments: List<Pair<Float, Int>>,
+    trackColor: Int = PdfInk.neutralSoft,
+    gap: Float = 2.5f,
+) {
+    val radius = height / 2f
+    val positive = segments.filter { it.first > 0f }
+    if (positive.isEmpty()) {
+        roundCard(x, y, x + width, y + height, trackColor, radius = radius)
+        return
+    }
+    val total = positive.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(1e-6f)
+    val rawFractions = positive.map { (it.first / total).coerceAtLeast(0.03f) }
+    val normSum = rawFractions.sum()
+    val totalGap = gap * (positive.size - 1)
+    val usableW = (width - totalGap).coerceAtLeast(0f)
+
+    save()
+    val clipPath = Path().apply {
+        addRoundRect(RectF(x, y, x + width, y + height), radius, radius, Path.Direction.CW)
+    }
+    clipPath(clipPath)
+    var curX = x
+    positive.forEachIndexed { idx, (_, color) ->
+        val segW = if (idx == positive.lastIndex) {
+            (x + width - curX).coerceAtLeast(0f)
+        } else {
+            usableW * (rawFractions[idx] / normSum)
+        }
+        fillRect(curX, y, curX + segW, y + height, color)
+        curX += segW + gap
+    }
+    restore()
+}
+
+internal fun Canvas.drawSplitBar(
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+    leftValue: Int,
+    leftColor: Int,
+    rightValue: Int,
+    rightColor: Int,
+    trackColor: Int = PdfInk.neutralSoft,
+) {
+    val l = leftValue.coerceAtLeast(0).toFloat()
+    val r = rightValue.coerceAtLeast(0).toFloat()
+    val segs = buildList {
+        if (l > 0f) add(l to leftColor)
+        if (r > 0f) add(r to rightColor)
+    }
+    drawAllocationBar(x, y, width, height, segs, trackColor = trackColor, gap = 2f)
+}
+
+internal fun Canvas.drawShareBar(
+    x: Float,
+    centerY: Float,
+    width: Float,
+    height: Float,
+    fraction: Float,
+    fillColor: Int = PdfInk.green,
+    trackColor: Int = PdfInk.neutralSoft,
+) {
+    val y1 = centerY - height / 2f
+    val y2 = y1 + height
+    val radius = height / 2f
+    roundCard(x, y1, x + width, y2, trackColor, radius = radius)
+    val clamped = fraction.coerceIn(0f, 1f)
+    if (clamped > 0f) {
+        val fillW = (width * clamped).coerceAtLeast(height)
+        roundCard(x, y1, (x + fillW).coerceAtMost(x + width), y2, fillColor, radius = radius)
+    }
 }
 
 internal data class PdfColumn(
@@ -170,27 +451,94 @@ internal data class PdfColumn(
 
 internal class PdfRowLayout(
     private val columns: List<PdfColumn>,
+    private val left: Float = PdfPage.MARGIN,
+    private val totalWidth: Float = PdfPage.CONTENT_WIDTH,
+    private val cellPad: Float = 8f,
 ) {
     private val edges = FloatArray(columns.size + 1)
 
     init {
         val totalWeight = columns.sumOf { it.weight.toDouble() }.toFloat()
-        var currentX = PdfPage.MARGIN
-        edges[0] = PdfPage.MARGIN
+        var currentX = left
+        edges[0] = left
         columns.forEachIndexed { index, column ->
-            currentX += (531f * column.weight) / totalWeight
+            currentX += (totalWidth * column.weight) / totalWeight
             edges[index + 1] = currentX
         }
     }
 
-    fun cellWidth(index: Int): Float = (edges[index + 1] - edges[index]) - 12f
+    fun colLeft(index: Int): Float = edges[index]
+    fun colRight(index: Int): Float = edges[index + 1]
+
+    fun cellWidth(index: Int): Float = (edges[index + 1] - edges[index]) - cellPad * 2f
 
     fun cellX(index: Int): Float =
-        if (columns[index].alignRight) edges[index + 1] - 6f else edges[index] + 6f
+        if (columns[index].alignRight) edges[index + 1] - cellPad else edges[index] + cellPad
 
     fun paintFor(index: Int, paint: TextPaint): TextPaint {
         paint.textAlign = if (columns[index].alignRight) Paint.Align.RIGHT else Paint.Align.LEFT
         return paint
+    }
+}
+
+/**
+ * Tracks a bordered rounded table container across page breaks so every page slice
+ * gets crisp top/bottom rounded corners and a single 0.65pt hairline border.
+ */
+internal class PdfTableFrame(
+    private val layout: PdfLayout,
+    private val rowLayout: PdfRowLayout,
+    private val headers: List<String>,
+    private val fonts: PdfFonts,
+    private val left: Float = PdfPage.MARGIN,
+    private val right: Float = PdfPage.RIGHT,
+    private val radius: Float = 7f,
+    private val headerHeight: Float = 20f,
+) {
+    private var sliceTopY: Float? = null
+    private var rowsInSlice = 0
+
+    fun begin() {
+        val canvas = layout.canvas
+        sliceTopY = layout.y
+        rowsInSlice = 0
+        canvas.topRoundRect(left, layout.y, right, layout.y + headerHeight, radius, PdfInk.surfaceSubtle)
+        val headerPaint = pdfPaint(
+            fonts, 6.2f, PdfInk.muted,
+            weight = PdfWeight.Semibold,
+            letterSpacing = 0.05f,
+        )
+        val baseline = headerPaint.centeredBaseline(layout.y + headerHeight / 2f)
+        headers.forEachIndexed { index, text ->
+            rowLayout.drawCell(canvas, baseline, index, text.uppercase(Locale.ENGLISH), headerPaint)
+        }
+        layout.advance(headerHeight)
+        canvas.hairline(left, right, layout.y, PdfInk.line, strokeWidth = 0.6f)
+    }
+
+    fun ensureRow(rowHeight: Float, drawDivider: Boolean = true) {
+        val prevPage = layout.pageIndex
+        if (layout.y + rowHeight > PdfPage.BODY_BOTTOM) {
+            closeSlice()
+            layout.newPage()
+            begin()
+        }
+        if (drawDivider && rowsInSlice > 0 && layout.pageIndex == prevPage) {
+            layout.canvas.hairline(left, right, layout.y, PdfInk.line, strokeWidth = 0.55f)
+        }
+        rowsInSlice++
+    }
+
+    fun closeSlice() {
+        val top = sliceTopY ?: return
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = PdfInk.line
+            style = Paint.Style.STROKE
+            strokeWidth = 0.65f
+        }
+        layout.canvas.drawRoundRect(left, top, right, layout.y, radius, radius, strokePaint)
+        sliceTopY = null
+        rowsInSlice = 0
     }
 }
 
@@ -298,6 +646,7 @@ internal class PdfLayout private constructor(
         }
         canvas = activeEngine.startPage(pagesCount)
         currentPageStarted = true
+        canvas.fillRect(0f, 0f, PdfPage.WIDTH.toFloat(), PdfPage.HEIGHT.toFloat(), PdfInk.white)
         header(canvas)
         y = PdfPage.BODY_TOP
     }
@@ -351,24 +700,65 @@ internal fun drawPdfHeader(
     fonts: PdfFonts,
     subtitle: String,
     stamp: String,
+    statusText: String? = null,
+    statusBg: Int = PdfInk.greenSoft,
+    statusColor: Int = PdfInk.green,
 ) {
-    val badgePaint = pdfPaint(fonts, 9f, PdfInk.white, bold = true).apply {
-        textAlign = Paint.Align.CENTER
+    val left = PdfPage.MARGIN
+    val right = PdfPage.RIGHT
+    val centerY = 34f
+
+    // Compact forest-green DN monogram tile
+    canvas.roundCard(left, centerY - 10.5f, left + 21f, centerY + 10.5f, PdfInk.green, radius = 5f)
+    val badgePaint = pdfPaint(fonts, 7.6f, PdfInk.white, weight = PdfWeight.Bold, align = Paint.Align.CENTER)
+    canvas.drawText("DN", left + 10.5f, badgePaint.centeredBaseline(centerY), badgePaint)
+
+    val brandX = left + 27.5f
+    val brandPaint = pdfPaint(fonts, 10.5f, PdfInk.ink, weight = PdfWeight.Semibold)
+    canvas.drawText("DNledger", brandX, brandPaint.centeredBaseline(centerY), brandPaint)
+
+    val sepX = brandX + brandPaint.measureText("DNledger") + 8f
+    canvas.divider(sepX, centerY - 6.5f, centerY + 6.5f, PdfInk.line, strokeWidth = 0.7f)
+
+    val subtitlePaint = pdfPaint(fonts, 8.5f, PdfInk.muted, weight = PdfWeight.Regular)
+    canvas.drawText(subtitle, sepX + 8.5f, subtitlePaint.centeredBaseline(centerY), subtitlePaint)
+
+    if (statusText != null) {
+        val stampPaint = pdfPaint(fonts, 7f, PdfInk.muted, numeric = true, align = Paint.Align.RIGHT)
+        canvas.drawText(stamp, right, centerY - 4f, stampPaint)
+        canvas.drawPill(
+            fonts = fonts,
+            anchorX = right,
+            centerY = centerY + 5.5f,
+            text = statusText,
+            bgColor = statusBg,
+            textColor = statusColor,
+            alignRight = true,
+            fontSize = 6.0f,
+            padH = 6f,
+            height = 12.5f,
+        )
+    } else {
+        val stampPaint = pdfPaint(fonts, 7.5f, PdfInk.muted, numeric = true, align = Paint.Align.RIGHT)
+        canvas.drawText(stamp, right, stampPaint.centeredBaseline(centerY), stampPaint)
     }
-    canvas.roundCard(32f, 30f, 50f, 43f, PdfInk.navyBrand, radius = 3f)
-    canvas.drawText("DN", 41f, 40f, badgePaint)
 
-    val brandPaint = pdfPaint(fonts, 11f, PdfInk.textPrimary, bold = true)
-    canvas.drawText("DNledger", 56f, 40f, brandPaint)
+    canvas.hairline(left, right, 52f, PdfInk.line, strokeWidth = 0.65f)
+}
 
-    val subtitlePaint = pdfPaint(fonts, 9f, PdfInk.textSecondary)
-    canvas.drawText("|  $subtitle", 56f + brandPaint.measureText("DNledger") + 8f, 40f, subtitlePaint)
-
-    val stampPaint = pdfPaint(fonts, 8f, PdfInk.textSecondary).apply {
-        textAlign = Paint.Align.RIGHT
-    }
-    canvas.drawText(stamp, 563f, 40f, stampPaint)
-    canvas.hairline(32f, 563f, 48f)
+internal fun drawDocumentTitle(
+    layout: PdfLayout,
+    fonts: PdfFonts,
+    title: String,
+    subtitle: String,
+) {
+    val canvas = layout.canvas
+    val left = PdfPage.MARGIN
+    val titlePaint = pdfPaint(fonts, 16.5f, PdfInk.ink, weight = PdfWeight.Semibold, letterSpacing = -0.02f)
+    canvas.drawText(title, left, layout.y + 13f, titlePaint)
+    val subPaint = pdfPaint(fonts, 8.5f, PdfInk.muted, weight = PdfWeight.Regular)
+    canvas.drawText(subtitle, left, layout.y + 26.5f, subPaint)
+    layout.advance(39f)
 }
 
 internal fun drawPdfFooter(
@@ -378,12 +768,12 @@ internal fun drawPdfFooter(
     page: Int,
     total: Int,
 ) {
-    canvas.hairline(32f, 563f, 800f)
-    canvas.drawText(caption, 32f, 812f, pdfPaint(fonts, 8f, PdfInk.textSecondary))
-    val pagePaint = pdfPaint(fonts, 8f, PdfInk.textSecondary).apply {
-        textAlign = Paint.Align.RIGHT
-    }
-    canvas.drawText("Page $page of $total", 563f, 812f, pagePaint)
+    val left = PdfPage.MARGIN
+    val right = PdfPage.RIGHT
+    canvas.hairline(left, right, 804f, PdfInk.line, strokeWidth = 0.6f)
+    canvas.drawText(caption, left, 818f, pdfPaint(fonts, 7f, PdfInk.muted))
+    val pagePaint = pdfPaint(fonts, 7f, PdfInk.muted, numeric = true, align = Paint.Align.RIGHT)
+    canvas.drawText("Page $page of $total", right, 818f, pagePaint)
 }
 
 internal fun PdfRowLayout.drawCell(
@@ -396,47 +786,36 @@ internal fun PdfRowLayout.drawCell(
     canvas.drawText(paint.fitted(text, cellWidth(index)), cellX(index), baseline, paintFor(index, paint))
 }
 
-internal fun PdfRowLayout.drawHeader(
-    layout: PdfLayout,
-    headers: List<String>,
-    fonts: PdfFonts,
-) {
-    layout.ensure(18f)
-    val canvas = layout.canvas
-    canvas.fillRect(32f, layout.y, 563f, layout.y + 18f, PdfInk.surfaceLight)
-    val headerPaint = pdfPaint(fonts, 7f, PdfInk.textSecondary, bold = true)
-    headers.forEachIndexed { index, text ->
-        drawCell(canvas, layout.y + 12f, index, text.uppercase(Locale.ENGLISH), headerPaint)
-    }
-    layout.advance(18f)
-    canvas.hairline(32f, 563f, layout.y)
-}
-
 internal fun drawSectionHeader(
     layout: PdfLayout,
     fonts: PdfFonts,
     title: String,
     badge: String,
 ) {
-    layout.ensure(22f)
+    layout.ensure(20f)
     val canvas = layout.canvas
-    val baseline = layout.y + 12f
-    canvas.drawText(title, 32f, baseline, pdfPaint(fonts, 9.5f, PdfInk.textPrimary, bold = true))
-
-    val badgePaint = pdfPaint(fonts, 7f, PdfInk.textSecondary)
-    val badgeWidth = badgePaint.measureText(badge) + 10f
-    canvas.roundCard(
-        563f - badgeWidth,
-        layout.y + 3f,
-        563f,
-        layout.y + 17f,
-        PdfInk.surfaceLight,
-        borderColor = PdfInk.borderSubtle,
-        radius = 2f,
+    val centerY = layout.y + 7.5f
+    val titlePaint = pdfPaint(
+        fonts, 6.9f, PdfInk.muted,
+        weight = PdfWeight.Semibold,
+        letterSpacing = 0.06f,
     )
-    badgePaint.textAlign = Paint.Align.CENTER
-    canvas.drawText(badge, 563f - (badgeWidth / 2f), baseline, badgePaint)
-    layout.advance(20f)
+    canvas.drawText(title.uppercase(Locale.ENGLISH), PdfPage.MARGIN, titlePaint.centeredBaseline(centerY), titlePaint)
+    canvas.drawPill(
+        fonts = fonts,
+        anchorX = PdfPage.RIGHT,
+        centerY = centerY,
+        text = badge,
+        bgColor = PdfInk.neutralSoft,
+        textColor = PdfInk.muted,
+        alignRight = true,
+        fontSize = 6.2f,
+        padH = 6.5f,
+        height = 13.5f,
+        numeric = false,
+        weight = PdfWeight.Medium,
+    )
+    layout.advance(18.5f)
 }
 
 internal fun drawEmptyBox(
@@ -444,70 +823,72 @@ internal fun drawEmptyBox(
     fonts: PdfFonts,
     message: String,
 ) {
-    layout.ensure(32f)
+    layout.ensure(34f)
     val canvas = layout.canvas
     canvas.roundCard(
-        32f,
+        PdfPage.MARGIN,
         layout.y,
-        563f,
-        layout.y + 32f,
-        PdfInk.surfaceLight,
-        borderColor = PdfInk.borderSubtle,
-        radius = 4f,
+        PdfPage.RIGHT,
+        layout.y + 34f,
+        PdfInk.surfaceSubtle,
+        borderColor = PdfInk.line,
+        radius = 7f,
+        borderWidth = 0.65f,
     )
-    val paint = pdfPaint(fonts, 8.5f, PdfInk.textSecondary).apply {
-        textAlign = Paint.Align.CENTER
-    }
-    canvas.drawText(message, 297.5f, layout.y + 20f, paint)
-    layout.advance(32f)
+    val paint = pdfPaint(fonts, 8f, PdfInk.muted, align = Paint.Align.CENTER)
+    canvas.drawText(message, (PdfPage.MARGIN + PdfPage.RIGHT) / 2f, paint.centeredBaseline(layout.y + 17f), paint)
+    layout.advance(34f)
 }
 
-internal fun drawBentoCard(
-    canvas: Canvas,
+internal fun drawAttestationBox(
+    layout: PdfLayout,
     fonts: PdfFonts,
-    x: Float,
-    y: Float,
-    width: Float,
-    height: Float,
-    label: String,
-    subLabel: String,
-    value: String,
-    valueColor: Int,
-    tag: String,
-    tagBackground: Int,
-    tagColor: Int,
-    highlightBorder: Boolean = false,
+    title: String,
+    subtitle: String,
+    rightTitle: String,
+    rightSubtitle: String,
 ) {
-    val x2 = x + width
-    val y2 = y + height
+    val height = 38f
+    layout.ensure(height)
+    val canvas = layout.canvas
+    val left = PdfPage.MARGIN
+    val right = PdfPage.RIGHT
+    val top = layout.y
     canvas.roundCard(
-        x,
-        y,
-        x2,
-        y2,
-        PdfInk.white,
-        borderColor = if (highlightBorder) PdfInk.navyBrand else PdfInk.borderSubtle,
-        radius = 5f,
-        borderWidth = if (highlightBorder) 1f else 0.5f,
+        left, top, right, top + height,
+        PdfInk.surfaceSubtle,
+        borderColor = PdfInk.line,
+        radius = 6f,
+        borderWidth = 0.65f,
     )
-    val labelPaint = pdfPaint(fonts, 7f, PdfInk.textSecondary, bold = true)
-    val tagPaint = pdfPaint(fonts, 6f, tagColor, bold = true)
-    val tagWidth = tagPaint.measureText(tag) + 8f
-    val innerWidth = width - 16f
-    val innerX = x + 8f
-    val topBaseline = y + 12f
-    canvas.drawText(labelPaint.fitted(label, innerWidth - tagWidth), innerX, topBaseline, labelPaint)
-
-    val tagRight = x2 - 8f
-    canvas.roundCard(tagRight - tagWidth, y + 5f, tagRight, y + 15f, tagBackground, radius = 2f)
-    tagPaint.textAlign = Paint.Align.CENTER
-    canvas.drawText(tag, tagRight - (tagWidth / 2f), topBaseline, tagPaint)
-
-    val valuePaint = pdfPaint(fonts, 13.5f, valueColor, bold = true)
-    canvas.drawText(valuePaint.fitted(value, innerWidth), innerX, y + 42f, valuePaint)
-
-    val subPaint = pdfPaint(fonts, 6.5f, PdfInk.textSecondary)
-    canvas.drawText(subPaint.fitted(subLabel, innerWidth), innerX, y2 - 8f, subPaint)
+    val padX = 11f
+    val line1Y = top + 14.5f
+    val line2Y = top + 26.5f
+    canvas.drawText(
+        title,
+        left + padX,
+        line1Y,
+        pdfPaint(fonts, 7.2f, PdfInk.ink, weight = PdfWeight.Semibold),
+    )
+    canvas.drawText(
+        subtitle,
+        left + padX,
+        line2Y,
+        pdfPaint(fonts, 6.4f, PdfInk.muted),
+    )
+    canvas.drawText(
+        rightTitle,
+        right - padX,
+        line1Y,
+        pdfPaint(fonts, 7f, PdfInk.green, weight = PdfWeight.Semibold, align = Paint.Align.RIGHT),
+    )
+    canvas.drawText(
+        rightSubtitle,
+        right - padX,
+        line2Y,
+        pdfPaint(fonts, 6.3f, PdfInk.muted, numeric = true, align = Paint.Align.RIGHT),
+    )
+    layout.advance(height)
 }
 
 internal object PdfPrinting {

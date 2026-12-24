@@ -1,63 +1,54 @@
 package com.dnledger.dnledger.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.dnledger.dnledger.ui.icons.AppIcons
-import com.dnledger.dnledger.ui.theme.spacing
+import androidx.compose.ui.unit.sp
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
 
 @Composable
 fun EmptyTransactions(
     modifier: Modifier = Modifier,
-    message: String = "No transactions yet. Log a received amount to get started.",
+    title: String = "No transactions yet",
+    message: String = "Record a received or returned entry below.",
 ) {
-    val spacing = MaterialTheme.spacing
     val colorScheme = MaterialTheme.colorScheme
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier.padding(spacing.xl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(colorScheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = AppIcons.Receipt,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                    tint = colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(modifier = Modifier.height(spacing.md))
-            Text(
-                text = message,
-                color = colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+        Text(
+            text = title,
+            color = colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = HankenGrotesk,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = message,
+            color = colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = HankenGrotesk,
+                fontSize = 12.5.sp,
+            ),
+        )
     }
 }

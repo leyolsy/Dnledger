@@ -1,18 +1,32 @@
 package com.dnledger.dnledger.ui.features.ledger
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -20,23 +34,35 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dnledger.dnledger.AppContainer
 import com.dnledger.dnledger.R
@@ -46,6 +72,7 @@ import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionType
 import com.dnledger.dnledger.domain.util.AppCurrency
+import com.dnledger.dnledger.domain.util.AppDate
 import com.dnledger.dnledger.domain.util.AppLogger
 import com.dnledger.dnledger.ui.components.EmptyTransactions
 import com.dnledger.dnledger.ui.components.ErrorState
@@ -55,13 +82,20 @@ import com.dnledger.dnledger.ui.feedback.CollectUiEffects
 import com.dnledger.dnledger.ui.feedback.SuccessOverlayState
 import com.dnledger.dnledger.ui.feedback.showInstant
 import com.dnledger.dnledger.ui.icons.AppIcons
-import com.dnledger.dnledger.ui.theme.spacing
+import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private enum class DetailTxFilter(val labelRes: Int) {
+    ALL(R.string.action_all),
+    IN(R.string.home_filter_in),
+    OUT(R.string.home_filter_out),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,7 +111,7 @@ fun StudentDetailScreen(
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val confirm = rememberConfirmDialog()
-    val spacing = MaterialTheme.spacing
+    val palette = rememberLedgerPalette()
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var fetchedStudent by remember { mutableStateOf<Student?>(null) }
@@ -96,6 +130,13 @@ fun StudentDetailScreen(
     var recordRequest by remember { mutableStateOf<RecordMoneyRequest?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
     var overdraw by remember { mutableStateOf<OverdrawState?>(null) }
+    var selectedFilter by rememberSaveable { mutableStateOf(DetailTxFilter.ALL) }
+    var staggerEnabled by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        delay(600L)
+        staggerEnabled = false
+    }
 
     fun loadStudent() {
         loadError = false
@@ -267,83 +308,54 @@ fun StudentDetailScreen(
 
     val current = student
     val balance = current?.let { uiState.balanceOf(it.id) } ?: PaiseBalance(0)
+    val positiveCustodyTotalPaise = remember(uiState.balances) {
+        uiState.balances.values.filter { it.paise > 0 }.sumOf { it.paise.toLong() }
+    }
+    val totalInPaise = remember(transactions) {
+        transactions
+            .filter { !it.isVoided && it.signedAmountPaise > 0 }
+            .sumOf { it.signedAmountPaise.toLong() }
+    }
+    val totalOutPaise = remember(transactions) {
+        transactions
+            .filter { !it.isVoided && it.signedAmountPaise < 0 }
+            .sumOf { abs(it.signedAmountPaise).toLong() }
+    }
+    val filteredTransactions = remember(transactions, selectedFilter) {
+        when (selectedFilter) {
+            DetailTxFilter.ALL -> transactions
+            DetailTxFilter.IN -> transactions.filter { !it.isVoided && it.signedAmountPaise > 0 }
+            DetailTxFilter.OUT -> transactions.filter { !it.isVoided && it.signedAmountPaise < 0 }
+        }
+    }
+    val groupedByDate = remember(filteredTransactions) {
+        buildList<Pair<String, MutableList<Transaction>>> {
+            for (tx in filteredTransactions) {
+                val label = AppDate.formatFull(tx.date)
+                val last = lastOrNull()
+                if (last != null && last.first == label) {
+                    last.second.add(tx)
+                } else {
+                    add(label to mutableListOf(tx))
+                }
+            }
+        }
+    }
 
     Scaffold(
+        containerColor = palette.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
-                title = {
-                    Text(
-                        text = current?.name ?: "",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = AppIcons.ArrowLeft,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
-                actions = {
-                    if (current != null) {
-                        IconButton(onClick = { openAddSheet(current, TransactionType.ADJUSTMENT) }) {
-                            Icon(
-                                imageVector = AppIcons.SlidersHorizontal,
-                                contentDescription = stringResource(R.string.detail_fix_balance),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = { exportPdfStatement(current) },
-                            enabled = !isExportingPdf,
-                        ) {
-                            if (isExportingPdf) {
-                                Box(modifier = Modifier.size(18.dp)) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                }
-                            } else {
-                                Icon(
-                                    imageVector = AppIcons.FileText,
-                                    contentDescription = stringResource(R.string.detail_statement_pdf),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        IconButton(onClick = { showShareSheet = true }) {
-                            Icon(
-                                imageVector = AppIcons.Share2,
-                                contentDescription = stringResource(R.string.action_share),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        if (balance.paise != 0) {
-                            IconButton(onClick = { confirmArchive(current, balance) }) {
-                                Icon(
-                                    imageVector = AppIcons.Archive,
-                                    contentDescription = stringResource(R.string.detail_archive_student),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        } else {
-                            IconButton(onClick = { confirmDelete(current) }) {
-                                Icon(
-                                    imageVector = AppIcons.Trash2,
-                                    contentDescription = stringResource(R.string.detail_delete_student),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-                },
+            StudentDetailTopBar(
+                student = current,
+                balance = balance,
+                entryCount = if (isLoading) null else transactions.size,
+                isExportingPdf = isExportingPdf,
+                onBack = onBack,
+                onShare = { showShareSheet = true },
+                onFixBalance = { current?.let { openAddSheet(it, TransactionType.ADJUSTMENT) } },
+                onExportPdf = { current?.let(::exportPdfStatement) },
+                onArchive = { current?.let { confirmArchive(it, balance) } },
+                onDelete = { current?.let(::confirmDelete) },
             )
         },
         bottomBar = {
@@ -356,40 +368,169 @@ fun StudentDetailScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
-            if (current != null) {
-                CustodySummaryBar(
-                    student = current,
-                    balance = balance,
-                    custodyTotal = uiState.custodyTotal,
-                )
-            }
+        Box(
+            modifier = Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .fillMaxSize()
+                .background(palette.background),
+        ) {
             when {
                 loadError && current == null -> ErrorState(
                     message = stringResource(R.string.detail_not_found),
                     onRetry = ::loadStudent,
                 )
                 isLoading -> TransactionListSkeleton(modifier = Modifier.fillMaxSize())
-                transactions.isEmpty() -> EmptyTransactions()
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                     ) {
-                        items(transactions, key = { it.id }) { tx ->
-                            val handler = if (tx.isVoided) {
-                                { confirmUnvoid(tx) }
-                            } else {
-                                { confirmVoid(tx) }
+                        if (current != null) {
+                            item(key = "detail-summary") {
+                                CustodySummaryBar(
+                                    student = current,
+                                    balance = balance,
+                                    custodyTotal = uiState.custodyTotal,
+                                    totalInPaise = totalInPaise,
+                                    totalOutPaise = totalOutPaise,
+                                    positiveCustodyTotalPaise = positiveCustodyTotalPaise,
+                                )
                             }
-                            TransactionTile(
-                                transaction = tx,
-                                modifier = Modifier.animateItem(),
-                                showTime = true,
-                                onTap = handler,
-                                onLongPress = handler,
+                        }
+
+                        item(key = "detail-history-head") {
+                            DetailHistoryHeader(
+                                totalCount = transactions.size,
+                                selectedFilter = selectedFilter,
+                                showFilterChips = transactions.isNotEmpty(),
+                                onSelectFilter = { selectedFilter = it },
                             )
+                        }
+
+                        item(key = "detail-history-card") {
+                            val cardShape = RoundedCornerShape(18.dp)
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                shape = cardShape,
+                                color = palette.surface,
+                                border = BorderStroke(1.dp, palette.line),
+                                tonalElevation = 0.dp,
+                            ) {
+                                Column(modifier = Modifier.clip(cardShape)) {
+                                    when {
+                                        transactions.isEmpty() -> EmptyTransactions(
+                                            title = stringResource(R.string.detail_empty_title),
+                                            message = stringResource(R.string.detail_empty_hint),
+                                        )
+                                        groupedByDate.isEmpty() -> EmptyTransactions(
+                                            title = stringResource(R.string.detail_empty_filtered_title),
+                                            message = stringResource(R.string.detail_empty_filtered_hint),
+                                        )
+                                        else -> {
+                                            var runningIndex = 0
+                                            groupedByDate.forEachIndexed { groupIndex, (dateLabel, groupItems) ->
+                                                if (groupIndex > 0) {
+                                                    HorizontalDivider(
+                                                        thickness = 1.dp,
+                                                        color = palette.line,
+                                                    )
+                                                }
+                                                val netPaise = groupItems
+                                                    .filterNot { it.isVoided }
+                                                    .sumOf { it.signedAmountPaise }
+                                                val countLabel = if (groupItems.size == 1) {
+                                                    stringResource(R.string.home_entry_count_one)
+                                                } else {
+                                                    stringResource(R.string.home_entry_count_other, groupItems.size)
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(palette.dayBg)
+                                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = dateLabel,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = HankenGrotesk,
+                                                            color = palette.ink,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                        ),
+                                                    )
+                                                    Text(
+                                                        text = "$countLabel · ${AppCurrency.formatPaise(netPaise)}",
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = HankenGrotesk,
+                                                            color = palette.muted,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Normal,
+                                                            fontFeatureSettings = "tnum",
+                                                        ),
+                                                    )
+                                                }
+                                                HorizontalDivider(
+                                                    thickness = 1.dp,
+                                                    color = palette.line,
+                                                )
+
+                                                groupItems.forEachIndexed { idx, tx ->
+                                                    if (idx > 0) {
+                                                        HorizontalDivider(
+                                                            thickness = 1.dp,
+                                                            color = palette.line,
+                                                        )
+                                                    }
+                                                    val handler = if (tx.isVoided) {
+                                                        { confirmUnvoid(tx) }
+                                                    } else {
+                                                        { confirmVoid(tx) }
+                                                    }
+                                                    StaggeredEntrance(
+                                                        index = runningIndex++,
+                                                        enabled = staggerEnabled,
+                                                    ) {
+                                                        TransactionTile(
+                                                            transaction = tx,
+                                                            showTime = true,
+                                                            dayGrouped = true,
+                                                            onTap = handler,
+                                                            onLongPress = handler,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (filteredTransactions.isNotEmpty()) {
+                            item(key = "detail-history-hint") {
+                                Text(
+                                    text = stringResource(R.string.detail_history_hint),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp)
+                                        .padding(top = 10.dp),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.muted,
+                                        fontSize = 12.sp,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -444,4 +585,362 @@ fun StudentDetailScreen(
             }
         },
     )
+}
+
+@Composable
+private fun StudentDetailTopBar(
+    student: Student?,
+    balance: PaiseBalance,
+    entryCount: Int?,
+    isExportingPdf: Boolean,
+    onBack: () -> Unit,
+    onShare: () -> Unit,
+    onFixBalance: () -> Unit,
+    onExportPdf: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = rememberLedgerPalette()
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val subtitleText = remember(student, entryCount) {
+        buildList {
+            student?.className?.takeIf { it.isNotBlank() }?.let(::add)
+            student?.rollNumber?.takeIf { it.isNotBlank() }?.let { add("Roll #$it") }
+            if (entryCount != null) {
+                add(if (entryCount == 1) "1 entry" else "$entryCount entries")
+            }
+        }.joinToString(" · ")
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.background)
+            .statusBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HeaderSquareIconButton(
+            icon = AppIcons.ArrowLeft,
+            contentDescription = stringResource(R.string.action_back),
+            onClick = onBack,
+        )
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = student?.name ?: "",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = HankenGrotesk,
+                    color = palette.ink,
+                    fontSize = 21.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.42).sp,
+                ),
+            )
+            if (subtitleText.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = subtitleText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = HankenGrotesk,
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+        }
+
+        if (student != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            HeaderSquareIconButton(
+                icon = AppIcons.Share2,
+                contentDescription = stringResource(R.string.action_share),
+                onClick = onShare,
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Box {
+                val moreDesc = stringResource(R.string.detail_more_options)
+                val buttonShape = RoundedCornerShape(12.dp)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(buttonShape)
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = moreDesc
+                        }
+                        .clickable(enabled = !isExportingPdf) { menuExpanded = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(buttonShape)
+                            .background(palette.surface)
+                            .border(1.dp, palette.line, buttonShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isExportingPdf) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = palette.green,
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AppIcons.MoreVertical,
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp),
+                                tint = palette.ink,
+                            )
+                        }
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = palette.surface,
+                ) {
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = AppIcons.SlidersHorizontal,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = palette.ink,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = stringResource(R.string.detail_fix_balance),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = palette.ink,
+                                    fontSize = 14.sp,
+                                ),
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onFixBalance()
+                        },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = AppIcons.FileText,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = palette.ink,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = stringResource(R.string.detail_statement_pdf),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = palette.ink,
+                                    fontSize = 14.sp,
+                                ),
+                            )
+                        },
+                        enabled = !isExportingPdf,
+                        onClick = {
+                            menuExpanded = false
+                            onExportPdf()
+                        },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        thickness = 1.dp,
+                        color = palette.line,
+                    )
+                    if (balance.paise != 0) {
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AppIcons.Archive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = palette.amber,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.detail_archive_student),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.amber,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onArchive()
+                            },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AppIcons.Trash2,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = palette.danger,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.detail_delete_student),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.danger,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderSquareIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val palette = rememberLedgerPalette()
+    val buttonShape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(buttonShape)
+            .semantics {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(buttonShape)
+                .background(palette.surface)
+                .border(1.dp, palette.line, buttonShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = palette.ink,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailHistoryHeader(
+    totalCount: Int,
+    selectedFilter: DetailTxFilter,
+    showFilterChips: Boolean,
+    onSelectFilter: (DetailTxFilter) -> Unit,
+) {
+    val palette = rememberLedgerPalette()
+    val filterDesc = stringResource(R.string.home_filter_activity)
+    val sectionLabel = if (totalCount > 0) {
+        stringResource(R.string.detail_history_section_count, totalCount)
+    } else {
+        stringResource(R.string.detail_history_section)
+    }.uppercase(Locale.ROOT)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(top = 22.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = sectionLabel,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = HankenGrotesk,
+                color = palette.muted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.78.sp,
+                fontFeatureSettings = "tnum",
+            ),
+        )
+        if (showFilterChips) {
+            Row(
+                modifier = Modifier
+                    .selectableGroup()
+                    .semantics { contentDescription = filterDesc },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DetailTxFilter.entries.forEach { filter ->
+                    val isSelected = selectedFilter == filter
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (isSelected) palette.ink else palette.surface)
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) palette.ink else palette.line,
+                                shape = RoundedCornerShape(99.dp),
+                            )
+                            .semantics {
+                                role = Role.RadioButton
+                                selected = isSelected
+                            }
+                            .clickable { onSelectFilter(filter) }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(filter.labelRes),
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = HankenGrotesk,
+                                color = if (isSelected) palette.onInk else palette.muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

@@ -224,51 +224,42 @@ fun DashboardSkeleton(
 fun TransactionListSkeleton(
     modifier: Modifier = Modifier,
 ) {
-    val spacing = MaterialTheme.spacing
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = spacing.md, vertical = spacing.sm),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        repeat(6) { index ->
-            if (index > 0) {
-                HorizontalDivider()
-            }
-            Row(
-                modifier = Modifier.padding(vertical = spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SkeletonLoader(
-                    modifier = Modifier.size(36.dp),
-                    borderRadius = spacing.radiusFull,
-                )
-                Spacer(modifier = Modifier.width(spacing.md))
-                Column(modifier = Modifier.weight(1f)) {
-                    SkeletonLoader(
-                        modifier = Modifier
-                            .width(80.dp)
-                            .height(12.dp),
-                    )
-                    Spacer(modifier = Modifier.height(spacing.xs))
-                    SkeletonLoader(
-                        modifier = Modifier
-                            .width(140.dp)
-                            .height(12.dp),
-                    )
-                    Spacer(modifier = Modifier.height(spacing.xs))
-                    SkeletonLoader(
-                        modifier = Modifier
-                            .width(60.dp)
-                            .height(10.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(spacing.sm))
-                SkeletonLoader(
-                    modifier = Modifier
-                        .width(64.dp)
-                        .height(16.dp),
-                )
-            }
+        SkeletonLoader(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp),
+            borderRadius = 18.dp,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            SkeletonLoader(
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(14.dp),
+            )
+            SkeletonLoader(
+                modifier = Modifier
+                    .width(116.dp)
+                    .height(24.dp),
+                borderRadius = 99.dp,
+            )
         }
+        Spacer(modifier = Modifier.height(10.dp))
+        SkeletonLoader(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(228.dp),
+            borderRadius = 18.dp,
+        )
     }
 }

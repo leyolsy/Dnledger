@@ -37,6 +37,11 @@ object AppDate {
 
     fun formatWithTime(date: Instant): String {
         val zoned = date.atZone(ZoneId.systemDefault())
+        return "${zoned.dayOfMonth} ${MonthNames[zoned.monthValue]} ${zoned.year}, ${formatTimeOnly(date)}"
+    }
+
+    fun formatTimeOnly(date: Instant): String {
+        val zoned = date.atZone(ZoneId.systemDefault())
         var hour = zoned.hour
         val minute = zoned.minute.toString().padStart(2, '0')
         val amPm = if (hour >= 12) "PM" else "AM"
@@ -45,7 +50,7 @@ object AppDate {
         } else if (hour > 12) {
             hour -= 12
         }
-        return "${zoned.dayOfMonth} ${MonthNames[zoned.monthValue]} ${zoned.year}, $hour:$minute $amPm"
+        return "$hour:$minute $amPm"
     }
 
     fun toDartIso8601(date: Instant): String {

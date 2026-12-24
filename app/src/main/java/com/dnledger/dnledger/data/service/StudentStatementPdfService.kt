@@ -86,335 +86,501 @@ object StudentStatementPdfService {
         fun money(paise: Int, isSigned: Boolean = false): String =
             AppCurrency.formatPaiseForPdf(paise, canRenderRupee, isSigned)
 
+        val archived = student.isArchived
         PdfLayout.build(
             fonts = fonts,
             header = { canvas ->
-                drawPdfHeader(canvas, fonts, "Student Custody Account Statement", pdfDateTime(now))
+                drawPdfHeader(
+                    canvas = canvas,
+                    fonts = fonts,
+                    subtitle = "Student Custody Statement",
+                    stamp = pdfDateTime(now),
+                    statusText = if (!archived) "Active" else "Archived",
+                    statusBg = if (!archived) PdfInk.greenSoft else PdfInk.neutralSoft,
+                    statusColor = if (!archived) PdfInk.green else PdfInk.muted,
+                )
             },
             footer = { canvas, page, total ->
                 drawPdfFooter(
                     canvas,
                     fonts,
-                    "DNledger Official Custody Statement  |  Fiduciary Record",
+                    "DNledger Official Custody Statement · Fiduciary Record",
                     page,
                     total,
                 )
             },
         ) { layout ->
             val left = PdfPage.MARGIN
-            val right = 563f
+            val right = PdfPage.RIGHT
+            val contentWidth = PdfPage.CONTENT_WIDTH
 
-            val titleCanvas = layout.canvas
-            titleCanvas.drawText(
-                "STUDENT PAYMENT STATEMENT",
-                left,
-                layout.y + 14f,
-                pdfPaint(fonts, 18f, PdfInk.textPrimary, bold = true),
-            )
-            titleCanvas.drawText(
-                "Itemized Payment Records & Custody Ledger",
-                left,
-                layout.y + 28f,
-                pdfPaint(fonts, 9f, PdfInk.textSecondary),
+            drawDocumentTitle(
+                layout = layout,
+                fonts = fonts,
+                title = "Custody Statement",
+                subtitle = "Itemized deposits, disbursements, and running custody balance",
             )
 
-            val archived = student.isArchived
-            val statusText = if (!archived) "STATUS: ACTIVE" else "STATUS: ARCHIVED"
-            val statusPaint = pdfPaint(
-                fonts,
-                8f,
-                if (!archived) PdfInk.emeraldGreen else PdfInk.textSecondary,
-                bold = true,
+            // Account Holder Identity Card (subtle tint, generous room, clean 3-column split)
+            val idCardH = 62f
+            val idTop = layout.y
+            val c = layout.canvas
+            c.roundCard(
+                left, idTop, right, idTop + idCardH,
+                PdfInk.surfaceSubtle, borderColor = PdfInk.line, radius = 8f, borderWidth = 0.7f,
             )
-            val badgeWidth = statusPaint.measureText(statusText) + 16f
-            titleCanvas.roundCard(
-                right - badgeWidth,
-                layout.y + 1f,
-                right,
-                layout.y + 19f,
-                if (!archived) PdfInk.emeraldTint else PdfInk.surfaceLight,
-                borderColor = if (!archived) PdfInk.emeraldGreen else PdfInk.borderSubtle,
-                radius = 4f,
-            )
-            statusPaint.textAlign = Paint.Align.CENTER
-            titleCanvas.drawText(statusText, right - (badgeWidth / 2f), layout.y + 13f, statusPaint)
-            layout.advance(36f)
 
-            val cardCanvas = layout.canvas
-            val cardTop = layout.y
-            cardCanvas.roundCard(
-                left,
-                cardTop,
-                right,
-                cardTop + 54f,
-                PdfInk.surfaceLight,
-                borderColor = PdfInk.borderSubtle,
-                radius = 5f,
-            )
-            val col1X = left + 12f
-            val col2X = left + 290f
-            val col3X = right - 12f
-            val labelY = cardTop + 12f
-            val labelPaint = pdfPaint(fonts, 7f, PdfInk.textSecondary, bold = true)
-            cardCanvas.drawText("ACCOUNT HOLDER", col1X, labelY, labelPaint)
+            val col1X = left + 14f
+            val col2DivX = left + contentWidth * 0.44f
+            val col2X = col2DivX + 14f
+            val col3DivX = left + contentWidth * 0.78f
+            val col3X = right - 14f
 
-            val namePaint = pdfPaint(fonts, 13f, PdfInk.textPrimary, bold = true)
-            val fittedName = namePaint.fitted(student.name, 170f)
-            val nameY = cardTop + 27f
-            cardCanvas.drawText(fittedName, col1X, nameY, namePaint)
+            c.divider(col2DivX, idTop + 12f, idTop + idCardH - 12f, PdfInk.line, strokeWidth = 0.55f)
+            c.divider(col3DivX, idTop + 12f, idTop + idCardH - 12f, PdfInk.line, strokeWidth = 0.55f)
 
-            val nickname = student.nickname
-            if (!nickname.isNullOrEmpty()) {
-                cardCanvas.drawText(
-                    "($nickname)",
-                    col1X + namePaint.measureText(fittedName) + 4f,
-                    nameY,
-                    pdfPaint(fonts, 9.5f, PdfInk.textSecondary),
-                )
+            val sectionMini = pdfPaint(fonts, 6.0f, PdfInk.muted, weight = PdfWeight.Semibold, letterSpacing = 0.06f)
+            val labelY = idTop + 16f
+            val line1Y = idTop + 31f
+            val line2Y = idTop + 43.5f
+
+            // Col 1: Account Holder
+            c.drawText("ACCOUNT HOLDER", col1X, labelY, sectionMini)
+            val col1MaxW = (col2DivX - col1X) - 10f
+            val namePaint = pdfPaint(fonts, 10.5f, PdfInk.ink, weight = PdfWeight.Semibold)
+            val nickname = student.nickname?.takeIf { it.isNotEmpty() }?.let { " ($it)" }
+            if (nickname != null) {
+                val nickPaint = pdfPaint(fonts, 8.2f, PdfInk.muted)
+                val nickW = nickPaint.measureText(nickname)
+                val fittedName = namePaint.fitted(student.name, (col1MaxW - nickW).coerceAtLeast(col1MaxW * 0.58f))
+                c.drawText(fittedName, col1X, line1Y, namePaint)
+                val nameUsed = namePaint.measureText(fittedName)
+                if (col1MaxW - nameUsed > 16f) {
+                    c.drawText(nickPaint.fitted(nickname, col1MaxW - nameUsed), col1X + nameUsed, line1Y, nickPaint)
+                }
+            } else {
+                c.drawText(namePaint.fitted(student.name, col1MaxW), col1X, line1Y, namePaint)
             }
-
             val meta = listOfNotNull(
-                student.className?.takeIf { it.isNotEmpty() }?.let { "Class: $it" },
+                student.className?.takeIf { it.isNotEmpty() }?.let { "Class $it" },
                 student.rollNumber?.takeIf { it.isNotEmpty() }?.let { "Roll #$it" },
-            ).joinToString("  |  ")
+            ).joinToString(" · ")
             if (meta.isNotEmpty()) {
-                cardCanvas.drawText(
-                    meta,
-                    col1X,
-                    cardTop + 41f,
-                    pdfPaint(fonts, 8.5f, PdfInk.navyBrand),
-                )
+                val metaPaint = pdfPaint(fonts, 7.2f, PdfInk.green, numeric = true)
+                c.drawText(metaPaint.fitted(meta, col1MaxW), col1X, line2Y, metaPaint)
             }
 
-            cardCanvas.drawText("CONTACT INFO", col2X, labelY, labelPaint)
-            val phoneText = student.phone?.takeIf { it.isNotEmpty() } ?: "Phone: -"
-            cardCanvas.drawText(phoneText, col2X, nameY, pdfPaint(fonts, 8.5f, PdfInk.textPrimary))
-            val parent = student.parentContact
-            if (!parent.isNullOrEmpty()) {
-                cardCanvas.drawText(
-                    "Parent: $parent",
-                    col2X,
-                    cardTop + 40f,
-                    pdfPaint(fonts, 8f, PdfInk.textSecondary),
-                )
+            // Col 2: Contact Info (parent name and phone cleanly split to avoid orphan wraps)
+            c.drawText("CONTACT INFO", col2X, labelY, sectionMini)
+            val col2MaxW = (col3DivX - col2X) - 10f
+            val phonePaint = pdfPaint(fonts, 7.8f, PdfInk.ink, numeric = true)
+            val phoneText = student.phone?.takeIf { it.isNotEmpty() } ?: "-"
+            c.drawText(phonePaint.fitted(phoneText, col2MaxW), col2X, line1Y, phonePaint)
+
+            val parentRaw = student.parentContact?.takeIf { it.isNotEmpty() }
+            if (parentRaw != null) {
+                val (parentLine1, parentLine2) = splitParentContact(parentRaw)
+                val parentNamePaint = pdfPaint(fonts, 6.8f, PdfInk.muted)
+                c.drawText(parentNamePaint.fitted(parentLine1, col2MaxW), col2X, line2Y, parentNamePaint)
+                if (parentLine2 != null) {
+                    val parentNumPaint = pdfPaint(fonts, 6.6f, PdfInk.muted, numeric = true)
+                    c.drawText(parentNumPaint.fitted(parentLine2, col2MaxW), col2X, line2Y + 9.5f, parentNumPaint)
+                }
             }
 
-            val rightLabelPaint = pdfPaint(fonts, 7f, PdfInk.textSecondary, bold = true).apply {
-                textAlign = Paint.Align.RIGHT
+            // Col 3: Record Opened (right-aligned)
+            val rightMini = pdfPaint(fonts, 6.0f, PdfInk.muted, weight = PdfWeight.Semibold, letterSpacing = 0.06f, align = Paint.Align.RIGHT)
+            c.drawText("RECORD OPENED", col3X, labelY, rightMini)
+            c.drawText(
+                pdfDate(student.createdAt),
+                col3X,
+                line1Y,
+                pdfPaint(fonts, 7.8f, PdfInk.ink, numeric = true, align = Paint.Align.RIGHT),
+            )
+            c.drawText(
+                "ID: ${student.id.take(8)}",
+                col3X,
+                line2Y,
+                pdfPaint(fonts, 6.8f, PdfInk.muted, numeric = true, align = Paint.Align.RIGHT),
+            )
+
+            layout.advance(idCardH + 14f)
+
+            // Unified Statement Summary Card (focal balance anchor left + Activity Flow split right)
+            val hasAdjustments = ledger.adjustmentCount > 0
+            val sumH = if (hasAdjustments) 104f else 88f
+            val sumTop = layout.y
+            c.roundCard(
+                left, sumTop, right, sumTop + sumH,
+                PdfInk.white, borderColor = PdfInk.line, radius = 8f, borderWidth = 0.7f,
+            )
+
+            val splitX = left + contentWidth * 0.39f
+            c.divider(splitX, sumTop + 14f, sumTop + sumH - 14f, PdfInk.line, strokeWidth = 0.6f)
+
+            // Left focal anchor: Current Balance Held
+            val aX = left + 16f
+            val aMaxW = (splitX - aX) - 12f
+            val balCenterOffset = (sumH - 68f) / 2f
+            c.drawText(
+                "CURRENT BALANCE HELD",
+                aX,
+                sumTop + 21f + balCenterOffset,
+                sectionMini,
+            )
+            val balColor = when {
+                balance.paise < 0 -> PdfInk.amber
+                balance.paise > 0 -> PdfInk.green
+                else -> PdfInk.ink
             }
-            cardCanvas.drawText("RECORD OPENED", col3X, labelY, rightLabelPaint)
-            val rightValPaint = pdfPaint(fonts, 8.5f, PdfInk.textPrimary).apply {
-                textAlign = Paint.Align.RIGHT
+            val heroBalPaint = pdfPaint(fonts, 21f, balColor, weight = PdfWeight.Bold, numeric = true)
+            c.drawText(
+                heroBalPaint.fitted(money(balance.paise, isSigned = balance.paise < 0), aMaxW),
+                aX,
+                sumTop + 44f + balCenterOffset,
+                heroBalPaint,
+            )
+            val statusLabel = when {
+                balance.paise < 0 -> "Overdrawn"
+                balance.paise == 0 -> "Settled"
+                else -> "Held safe"
             }
-            cardCanvas.drawText(pdfDate(student.createdAt), col3X, nameY, rightValPaint)
-            rightValPaint.color = PdfInk.textSecondary
-            rightValPaint.textSize = 7.5f
-            cardCanvas.drawText("ID: ${student.id.take(8)}", col3X, cardTop + 40f, rightValPaint)
-            layout.advance(68f)
+            val statusBg = when {
+                balance.paise < 0 -> PdfInk.amberSoft
+                balance.paise == 0 -> PdfInk.neutralSoft
+                else -> PdfInk.greenSoft
+            }
+            val statusFg = when {
+                balance.paise < 0 -> PdfInk.amber
+                balance.paise == 0 -> PdfInk.muted
+                else -> PdfInk.green
+            }
+            c.drawPill(
+                fonts = fonts,
+                anchorX = aX,
+                centerY = sumTop + 57f + balCenterOffset,
+                text = statusLabel,
+                bgColor = statusBg,
+                textColor = statusFg,
+                fontSize = 6.0f,
+                padH = 6.5f,
+                height = 13f,
+                weight = PdfWeight.Semibold,
+            )
+            val entryNoun = if (ledger.entries.size == 1) "entry" else "entries"
+            c.drawText(
+                "Net custody balance across ${ledger.entries.size} valid $entryNoun",
+                aX,
+                sumTop + 74f + balCenterOffset,
+                pdfPaint(fonts, 6.4f, PdfInk.muted),
+            )
 
-            val bentoCanvas = layout.canvas
-            val bentoWidth = ((right - left) - 24f) / 4f
-            val bentoY = layout.y
-            val bentoStep = bentoWidth + 8f
-            drawBentoCard(
-                bentoCanvas, fonts, left, bentoY, bentoWidth, 72f,
-                "TOTAL DEPOSITED", "Total money placed in custody",
-                money(ledger.totalReceivedPaise), PdfInk.emeraldGreen,
-                "Inflow", PdfInk.emeraldTint, PdfInk.emeraldGreen,
+            // Right: Activity Flow split bar + aligned breakdown rows
+            val bX = splitX + 16f
+            val bRight = right - 16f
+            val bW = bRight - bX
+            c.drawText("ACTIVITY FLOW", bX, sumTop + 21f, sectionMini)
+            val countWord = if (ledger.entries.size == 1) "Valid Entry" else "Valid Entries"
+            c.drawText(
+                "${ledger.entries.size} $countWord",
+                bRight,
+                sumTop + 21f,
+                pdfPaint(fonts, 6.8f, PdfInk.muted, numeric = true, align = Paint.Align.RIGHT),
             )
-            drawBentoCard(
-                bentoCanvas, fonts, left + bentoStep, bentoY, bentoWidth, 72f,
-                "TOTAL RETURNED", "Returned or disbursed to student",
-                money(ledger.totalReturnedPaise),
-                if (ledger.totalReturnedPaise > 0) PdfInk.crimsonRed else PdfInk.textPrimary,
-                "Disbursed", PdfInk.surfaceLight, PdfInk.textSecondary,
-            )
-            drawBentoCard(
-                bentoCanvas, fonts, left + 2f * bentoStep, bentoY, bentoWidth, 72f,
-                "CURRENT BALANCE HELD", "Net fiduciary liability held",
-                money(balance.paise),
-                if (balance.paise < 0) PdfInk.crimsonRed else PdfInk.navyBrand,
-                if (balance.paise < 0) "Overdrawn" else "Held Safe",
-                if (balance.paise < 0) PdfInk.crimsonTint else PdfInk.blueTint,
-                if (balance.paise < 0) PdfInk.crimsonRed else PdfInk.navyBrand,
-                highlightBorder = true,
-            )
-            drawBentoCard(
-                bentoCanvas, fonts, left + 3f * bentoStep, bentoY, bentoWidth, 72f,
-                "TRANSACTION COUNT", "Total ledger records to date",
-                ledger.entries.size.toString(), PdfInk.textPrimary,
-                "Audit Trail", PdfInk.surfaceLight, PdfInk.textSecondary,
-            )
-            layout.advance(86f)
 
-            val stripCanvas = layout.canvas
-            val stripY = layout.y
-            stripCanvas.roundCard(
-                left, stripY, right, stripY + 22f,
-                PdfInk.surfaceLight, borderColor = PdfInk.borderSubtle, radius = 5f,
+            c.drawSplitBar(
+                x = bX,
+                y = sumTop + 27.5f,
+                width = bW,
+                height = 5.5f,
+                leftValue = ledger.totalReceivedPaise,
+                leftColor = PdfInk.green,
+                rightValue = ledger.totalReturnedPaise,
+                rightColor = PdfInk.amber,
+                trackColor = PdfInk.neutralSoft,
             )
-            val stripLabelPaint = pdfPaint(fonts, 8f, PdfInk.textSecondary, bold = true)
-            val stripValuePaint = pdfPaint(fonts, 8f, PdfInk.textPrimary)
-            var stripX = left + 10f
 
-            fun drawStripItem(dotColor: Int, label: String, value: String) {
+            val txnCountX = bRight - 72f
+            fun drawFlowRow(rowY: Float, dotColor: Int, label: String, count: Int, amountStr: String, amountColor: Int, showDivider: Boolean) {
+                if (showDivider) {
+                    c.hairline(bX, bRight, rowY - 10.5f, PdfInk.line, strokeWidth = 0.5f)
+                }
                 val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
-                stripCanvas.drawCircle(stripX + 3f, stripY + 11f, 3f, dotPaint)
-                stripX += 11f
-                val baseline = stripY + 14f
-                stripCanvas.drawText(label, stripX, baseline, stripLabelPaint)
-                stripX += stripLabelPaint.measureText(label)
-                stripCanvas.drawText(value, stripX, baseline, stripValuePaint)
-                stripX += stripValuePaint.measureText(value) + 18f
-            }
-
-            val depUnit = if (ledger.receivedCount == 1) "txn" else "txns"
-            drawStripItem(
-                PdfInk.emeraldGreen,
-                "Deposits: ",
-                "${ledger.receivedCount} $depUnit (${money(ledger.totalReceivedPaise)})",
-            )
-            val retUnit = if (ledger.returnedCount == 1) "txn" else "txns"
-            drawStripItem(
-                if (ledger.totalReturnedPaise > 0) PdfInk.crimsonRed else PdfInk.textSecondary,
-                "Returned: ",
-                "${ledger.returnedCount} $retUnit (${money(ledger.totalReturnedPaise)})",
-            )
-            if (ledger.adjustmentCount > 0) {
-                drawStripItem(
-                    PdfInk.navyBrand,
-                    "Adjustments: ",
-                    "${ledger.adjustmentCount} (${money(ledger.totalAdjustmentsPaise, isSigned = true)})",
+                c.drawCircle(bX + 2.5f, rowY - 2.3f, 2.3f, dotPaint)
+                c.drawText(label, bX + 9.5f, rowY, pdfPaint(fonts, 7.2f, PdfInk.ink))
+                val unit = if (count == 1) "txn" else "txns"
+                c.drawText(
+                    "$count $unit",
+                    txnCountX,
+                    rowY,
+                    pdfPaint(fonts, 6.8f, PdfInk.muted, numeric = true, align = Paint.Align.RIGHT),
+                )
+                c.drawText(
+                    amountStr,
+                    bRight,
+                    rowY,
+                    pdfPaint(fonts, 7.6f, amountColor, weight = PdfWeight.Bold, numeric = true, align = Paint.Align.RIGHT),
                 )
             }
-            layout.advance(38f)
 
-            drawSectionHeader(
-                layout,
-                fonts,
-                "CHRONOLOGICAL TRANSACTION LEDGER",
-                "${entriesDesc.size} Valid Entries",
+            drawFlowRow(
+                rowY = sumTop + 49f,
+                dotColor = PdfInk.green,
+                label = "Total deposited",
+                count = ledger.receivedCount,
+                amountStr = money(ledger.totalReceivedPaise, isSigned = ledger.totalReceivedPaise > 0),
+                amountColor = if (ledger.totalReceivedPaise > 0) PdfInk.green else PdfInk.muted,
+                showDivider = false,
             )
+            drawFlowRow(
+                rowY = sumTop + 69f,
+                dotColor = PdfInk.amber,
+                label = "Total returned / disbursed",
+                count = ledger.returnedCount,
+                amountStr = money(-ledger.totalReturnedPaise, isSigned = ledger.totalReturnedPaise > 0),
+                amountColor = if (ledger.totalReturnedPaise > 0) PdfInk.amber else PdfInk.muted,
+                showDivider = true,
+            )
+            if (hasAdjustments) {
+                drawFlowRow(
+                    rowY = sumTop + 89f,
+                    dotColor = PdfInk.muted,
+                    label = "Adjustments",
+                    count = ledger.adjustmentCount,
+                    amountStr = money(ledger.totalAdjustmentsPaise, isSigned = ledger.totalAdjustmentsPaise != 0),
+                    amountColor = if (ledger.totalAdjustmentsPaise < 0) PdfInk.amber else PdfInk.ink,
+                    showDivider = true,
+                )
+            }
+
+            layout.advance(sumH + 22f)
+
+            // Section: Transaction Ledger (newest first)
+            val ledgerBadge = if (entriesDesc.size == 1) {
+                "Newest first · 1 Valid Entry"
+            } else {
+                "Newest first · ${entriesDesc.size} Valid Entries"
+            }
+            drawSectionHeader(layout, fonts, "Transaction Ledger", ledgerBadge)
+
             val tableLayout = PdfRowLayout(
-                listOf(
-                    PdfColumn(2.2f),
-                    PdfColumn(1.6f),
-                    PdfColumn(1.6f),
-                    PdfColumn(3.0f),
-                    PdfColumn(2.0f, alignRight = true),
-                    PdfColumn(2.2f, alignRight = true),
+                columns = listOf(
+                    PdfColumn(1.65f),                   // Date & Time (2 stacked lines)
+                    PdfColumn(2.1f),                    // Action
+                    PdfColumn(0.95f),                   // Mode
+                    PdfColumn(3.5f),                    // Note / Tag / Ref (inline tag pill + 1-2 lines)
+                    PdfColumn(1.35f, alignRight = true), // Amount
+                    PdfColumn(1.45f, alignRight = true), // Balance
                 ),
+                cellPad = 6.5f,
             )
-
-            fun drawTableHeader() {
-                tableLayout.drawHeader(
-                    layout,
-                    listOf("DATE & TIME", "ACTION", "PAYMENT MODE", "NOTE / REFERENCE", "AMOUNT", "RUNNING BALANCE"),
-                    fonts,
-                )
-            }
 
             if (entriesDesc.isEmpty()) {
                 drawEmptyBox(layout, fonts, "No active payment records found for this student account.")
-                layout.advance(16f)
+                layout.advance(18f)
             } else {
-                drawTableHeader()
-                entriesDesc.forEachIndexed { idx, entry ->
-                    val prevPage = layout.pageIndex
-                    layout.ensure(18f)
-                    if (layout.pageIndex != prevPage) {
-                        drawTableHeader()
-                    }
-                    val rowCanvas = layout.canvas
-                    if (idx % 2 == 1) {
-                        rowCanvas.fillRect(32f, layout.y, 563f, layout.y + 18f, PdfInk.surfaceLight)
-                    }
-                    val baseline = layout.y + 12f
+                val frame = PdfTableFrame(
+                    layout = layout,
+                    rowLayout = tableLayout,
+                    headers = listOf("Date & Time", "Action", "Mode", "Note / Tag / Ref", "Amount", "Balance"),
+                    fonts = fonts,
+                )
+                frame.begin()
+
+                val notePaint = pdfPaint(fonts, 6.9f, PdfInk.muted)
+                val tagTextPaint = pdfPaint(fonts, 5.8f, PdfInk.ink, weight = PdfWeight.Medium)
+
+                entriesDesc.forEach { entry ->
                     val tx = entry.transaction
+                    val tagText = tx.tag?.takeIf { it.isNotEmpty() }?.let { "#$it" }
+                    val noteBody = listOfNotNull(
+                        tx.note?.takeIf { it.isNotEmpty() },
+                        tx.reference?.takeIf { it.isNotEmpty() }?.let { "Ref: $it" },
+                    ).joinToString(" · ")
+
+                    val colW = tableLayout.cellWidth(3)
+                    val tagPillW = if (tagText != null) tagTextPaint.measureText(tagText) + 9f else 0f
+                    val firstLineW = if (tagText != null) (colW - tagPillW - 4.5f).coerceAtLeast(36f) else colW
+                    val wrappedLines = wrapTextLines(noteBody, notePaint, firstLineW, colW, maxLines = 2)
+                    val isTwoLineNote = wrappedLines.size >= 2
+                    val rowH = if (isTwoLineNote) 33f else 26.5f
+
+                    frame.ensureRow(rowH)
+                    val rowCanvas = layout.canvas
+                    val centerY = layout.y + rowH / 2f
+
+                    // Date & Time (clean 2-line stack)
+                    val datePaint = pdfPaint(fonts, 6.7f, PdfInk.ink, numeric = true)
+                    val timePaint = pdfPaint(fonts, 6.1f, PdfInk.muted, numeric = true)
+                    val dtX = tableLayout.cellX(0)
+                    rowCanvas.drawText(pdfShortDate(tx.date), dtX, centerY - 1.5f, datePaint)
+                    rowCanvas.drawText(pdfTime(tx.date), dtX, centerY + 7.2f, timePaint)
+
+                    // Action (semantic colored dot + plain label — never red)
                     val actionColor = when {
-                        tx.isCredit -> PdfInk.emeraldGreen
-                        tx.type == TransactionType.GIVEN -> PdfInk.crimsonRed
-                        else -> PdfInk.navyBrand
+                        tx.isCredit -> PdfInk.green
+                        tx.type == TransactionType.ADJUSTMENT && tx.signedAmountPaise == 0 -> PdfInk.muted
+                        tx.type == TransactionType.ADJUSTMENT -> PdfInk.ink
+                        else -> PdfInk.amber
                     }
-                    val rowTextPaint = pdfPaint(fonts, 7.5f, PdfInk.textPrimary)
-                    tableLayout.drawCell(rowCanvas, baseline, 0, pdfDateTime(tx.date), rowTextPaint)
-                    tableLayout.drawCell(
-                        rowCanvas,
-                        baseline,
-                        1,
-                        tx.type.label.uppercase(Locale.ENGLISH),
-                        pdfPaint(fonts, 7f, actionColor, bold = true),
+                    val dotColor = when {
+                        tx.isCredit -> PdfInk.green
+                        tx.type == TransactionType.ADJUSTMENT -> PdfInk.muted
+                        else -> PdfInk.amber
+                    }
+                    val actX = tableLayout.cellX(1)
+                    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
+                    rowCanvas.drawCircle(actX + 2.2f, centerY, 2.1f, dotPaint)
+                    val actPaint = pdfPaint(fonts, 6.9f, actionColor, weight = PdfWeight.Medium)
+                    rowCanvas.drawText(
+                        actPaint.fitted(tx.type.label, tableLayout.cellWidth(1) - 8f),
+                        actX + 7.5f,
+                        actPaint.centeredBaseline(centerY),
+                        actPaint,
                     )
+
+                    // Payment Mode
                     val mode = when (tx.source?.lowercase(Locale.ENGLISH)) {
                         "online" -> "Online"
                         "cash" -> "Cash"
                         else -> tx.source?.takeIf { it.isNotEmpty() } ?: "Online"
                     }
-                    tableLayout.drawCell(rowCanvas, baseline, 2, mode, rowTextPaint)
-                    val details = listOfNotNull(
-                        tx.tag?.takeIf { it.isNotEmpty() }?.let { "#$it" },
-                        tx.note?.takeIf { it.isNotEmpty() },
-                        tx.reference?.takeIf { it.isNotEmpty() }?.let { "Ref: $it" },
-                    ).joinToString(" | ")
-                    tableLayout.drawCell(rowCanvas, baseline, 3, details, rowTextPaint)
+                    val modePaint = pdfPaint(fonts, 6.7f, PdfInk.muted)
+                    tableLayout.drawCell(rowCanvas, modePaint.centeredBaseline(centerY), 2, mode, modePaint)
+
+                    // Note / Tag / Ref
+                    val noteX = tableLayout.cellX(3)
+                    val line1CenterY = if (isTwoLineNote) centerY - 4.4f else centerY
+                    if (tagText != null) {
+                        val pillW = rowCanvas.drawPill(
+                            fonts = fonts,
+                            anchorX = noteX,
+                            centerY = line1CenterY,
+                            text = tagText,
+                            bgColor = PdfInk.neutralSoft,
+                            textColor = PdfInk.ink,
+                            fontSize = 5.8f,
+                            padH = 4.5f,
+                            height = 10.5f,
+                            weight = PdfWeight.Medium,
+                        )
+                        if (wrappedLines.isNotEmpty()) {
+                            rowCanvas.drawText(
+                                wrappedLines[0],
+                                noteX + pillW + 4.5f,
+                                notePaint.centeredBaseline(line1CenterY),
+                                notePaint,
+                            )
+                        }
+                    } else if (wrappedLines.isNotEmpty()) {
+                        rowCanvas.drawText(
+                            wrappedLines[0],
+                            noteX,
+                            notePaint.centeredBaseline(line1CenterY),
+                            notePaint,
+                        )
+                    }
+                    if (isTwoLineNote) {
+                        rowCanvas.drawText(
+                            wrappedLines[1],
+                            noteX,
+                            notePaint.centeredBaseline(centerY + 5.2f),
+                            notePaint,
+                        )
+                    }
+
+                    // Signed Amount
+                    val amtPaint = pdfPaint(fonts, 7.3f, actionColor, weight = PdfWeight.Bold, numeric = true)
                     tableLayout.drawCell(
                         rowCanvas,
-                        baseline,
+                        amtPaint.centeredBaseline(centerY),
                         4,
-                        money(tx.signedAmountPaise, isSigned = true),
-                        pdfPaint(fonts, 8f, actionColor, bold = true),
+                        money(tx.signedAmountPaise, isSigned = tx.signedAmountPaise != 0),
+                        amtPaint,
                     )
+
+                    // Running Balance
+                    val runColor = if (entry.runningBalancePaise < 0) PdfInk.amber else PdfInk.ink
+                    val runPaint = pdfPaint(fonts, 7.3f, runColor, weight = PdfWeight.Bold, numeric = true)
                     tableLayout.drawCell(
                         rowCanvas,
-                        baseline,
+                        runPaint.centeredBaseline(centerY),
                         5,
-                        money(entry.runningBalancePaise),
-                        pdfPaint(
-                            fonts,
-                            8f,
-                            if (entry.runningBalancePaise < 0) PdfInk.crimsonRed else PdfInk.navyBrand,
-                            bold = true,
-                        ),
+                        money(entry.runningBalancePaise, isSigned = entry.runningBalancePaise < 0),
+                        runPaint,
                     )
-                    layout.advance(18f)
+
+                    layout.advance(rowH)
                 }
-                layout.canvas.hairline(32f, 563f, layout.y)
-                layout.advance(16f)
+
+                // Closing Balance Footer Row inside rounded table container
+                val footH = 24f
+                frame.ensureRow(footH, drawDivider = true)
+                val footCanvas = layout.canvas
+                footCanvas.bottomRoundRect(left, layout.y, right, layout.y + footH, 7f, PdfInk.surfaceSubtle)
+                val footCenterY = layout.y + footH / 2f
+                val footLabelPaint = pdfPaint(fonts, 7.3f, PdfInk.ink, weight = PdfWeight.Semibold)
+                footCanvas.drawText(
+                    "Closing Balance Held (${pdfShortDate(now)})",
+                    tableLayout.cellX(0),
+                    footLabelPaint.centeredBaseline(footCenterY),
+                    footLabelPaint,
+                )
+                val closingColor = when {
+                    balance.paise < 0 -> PdfInk.amber
+                    balance.paise == 0 -> PdfInk.muted
+                    else -> PdfInk.green
+                }
+                val closingPaint = pdfPaint(fonts, 8.0f, closingColor, weight = PdfWeight.Bold, numeric = true)
+                tableLayout.drawCell(
+                    footCanvas,
+                    closingPaint.centeredBaseline(footCenterY),
+                    5,
+                    money(balance.paise, isSigned = balance.paise < 0),
+                    closingPaint,
+                )
+                layout.advance(footH)
+                frame.closeSlice()
+                layout.advance(18f)
             }
 
-            layout.ensure(44f)
-            val footerBoxCanvas = layout.canvas
-            val boxY = layout.y
-            footerBoxCanvas.roundCard(
-                left, boxY, right, boxY + 44f,
-                PdfInk.surfaceLight, borderColor = PdfInk.borderSubtle, radius = 4f,
+            drawAttestationBox(
+                layout = layout,
+                fonts = fonts,
+                title = "Local Record & Audit Note",
+                subtitle = "Generated directly from the local device database. Voided transactions are excluded from this statement.",
+                rightTitle = "DNledger · Local Record",
+                rightSubtitle = pdfDateTime(now),
             )
-            val innerX = left + 10f
-            val line1Y = boxY + 15f
-            val line2Y = boxY + 27f
-            footerBoxCanvas.drawText(
-                "FIDUCIARY ATTESTATION & AUDIT VERIFICATION",
-                innerX,
-                line1Y,
-                pdfPaint(fonts, 7.5f, PdfInk.textSecondary, bold = true),
-            )
-            footerBoxCanvas.drawText(
-                "Generated directly from the local device database. Voided transactions are excluded from this statement.",
-                innerX,
-                line2Y,
-                pdfPaint(fonts, 6.5f, PdfInk.textSecondary),
-            )
-            val rightBoxX = right - 10f
-            val attestedPaint = pdfPaint(fonts, 7.5f, PdfInk.navyBrand, bold = true).apply {
-                textAlign = Paint.Align.RIGHT
-            }
-            footerBoxCanvas.drawText("VERIFIED BY DNLEDGER", rightBoxX, line1Y, attestedPaint)
-            val dateStampPaint = pdfPaint(fonts, 6.5f, PdfInk.textSecondary).apply {
-                textAlign = Paint.Align.RIGHT
-            }
-            footerBoxCanvas.drawText(pdfDateTime(now), rightBoxX, line2Y, dateStampPaint)
-            layout.advance(44f)
         }
+    }
+
+    private fun splitParentContact(raw: String): Pair<String, String?> {
+        val cleaned = raw.trim()
+        // If already formatted like "Name · +91..." or "Name | +91..." or "Name - +91...", split cleanly
+        for (delim in listOf(" · ", " | ", " - ")) {
+            val idx = cleaned.indexOf(delim)
+            if (idx > 0) {
+                val head = cleaned.substring(0, idx).trim()
+                val tail = cleaned.substring(idx + delim.length).trim()
+                if (tail.isNotEmpty()) {
+                    val label = if (head.startsWith("Parent", ignoreCase = true)) head else "Parent: $head"
+                    return label to tail
+                }
+            }
+        }
+        // Fallback: split name and trailing phone number when both are present
+        val phoneMatch = Regex("(\\+?\\d[\\d\\s-]{7,})$").find(cleaned)
+        if (phoneMatch != null && phoneMatch.range.first > 0) {
+            val name = cleaned.substring(0, phoneMatch.range.first).trim().trimEnd(',', '·', '-', '|')
+            val number = phoneMatch.value.trim()
+            if (name.isNotEmpty()) {
+                val label = if (name.startsWith("Parent", ignoreCase = true)) name else "Parent: $name"
+                return label to number
+            }
+        }
+        val label = if (cleaned.startsWith("Parent", ignoreCase = true)) cleaned else "Parent: $cleaned"
+        return label to null
     }
 
     fun printStatementPdf(context: Context, documentName: String, bytes: ByteArray) {
