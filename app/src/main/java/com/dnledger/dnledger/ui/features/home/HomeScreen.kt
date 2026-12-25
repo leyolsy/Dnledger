@@ -210,13 +210,16 @@ fun HomeScreen(
     )
 
     if (showTagSheet) {
+        val homePalette = rememberHomePalette()
         ModalBottomSheet(
             onDismissRequest = { showTagSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = homePalette.background,
         ) {
             TagSummaryContent(
                 viewModel = container.studentsViewModel,
-                initialTag = tagSheetInitialTag,
+                initialTag = null,
+                initialTagId = tagSheetInitialTag,
                 onDismiss = { showTagSheet = false },
                 onOpenStudentDetail = { id ->
                     showTagSheet = false
@@ -480,6 +483,7 @@ private fun HomeDashboard(
         item(key = "home-recent") {
             RecentActivitySection(
                 transactions = state.recentTransactions,
+                tagsByTransaction = state.tagsByTransaction,
                 studentNames = state.studentNames,
                 selectedFilter = activityFilter,
                 onSelectFilter = { activityFilter = it },

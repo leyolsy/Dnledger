@@ -5,6 +5,8 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.util.Locale
+import java.util.UUID
 
 @Database(
     entities = [
@@ -12,8 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TransactionEntity::class,
         PersonalItemEntity::class,
         PersonalRepaymentEntity::class,
+        TagEntity::class,
+        TagAllocationEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 @TypeConverters(RoomConverters::class)
@@ -21,6 +25,7 @@ abstract class DnledgerDatabase : RoomDatabase() {
     abstract fun studentDao(): StudentDao
     abstract fun transactionDao(): TransactionDao
     abstract fun personalDao(): PersonalDao
+    abstract fun tagDao(): TagDao
 }
 
 object Migrations {
@@ -134,11 +139,97 @@ object Migrations {
         }
     }
 
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Remove previously voided transactions so they never resurrect into active balances.
+            db.execSQL("DELETE FROM transactions WHERE isVoided = 1")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS tags (
+                  id TEXT PRIMARY KEY NOT NULL,
+                  name TEXT NOT NULL,
+                  createdAt TEXT NOT NULL,
+                  updatedAt TEXT NOT NULL
+                )
+                """,
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_tags_name ON tags(name)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS tag_allocations (
+                  id TEXT PRIMARY KEY NOT NULL,
+                  tagId TEXT NOT NULL,
+                  transactionId TEXT NOT NULL,
+                  studentId TEXT NOT NULL,
+                  amountPaise INTEGER NOT NULL,
+                  updatedAt TEXT NOT NULL,
+                  FOREIGN KEY(tagId) REFERENCES tags(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                  FOREIGN KEY(transactionId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                  FOREIGN KEY(studentId) REFERENCES students(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """,
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_tag_alloc_unique_student ON tag_allocations(tagId, studentId)",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_tag_alloc_tx ON tag_allocations(transactionId)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_tag_alloc_student ON tag_allocations(studentId)")
+
+            // Migrate legacy inline transactions.tag strings into tags + tag_allocations,
+            // guaranteeing each student appears at most once per tag (keeping most recent).
+            val tagIdsByLower = mutableMapOf<String, String>()
+            val seenPairs = mutableSetOf<Pair<String, String>>()
+
+            db.query(
+                """
+                SELECT id, studentId, amountPaise, tag, date, createdAt
+                FROM transactions
+                WHERE tag IS NOT NULL AND TRIM(tag) != '' AND category = 'student' AND amountPaise != 0
+                ORDER BY date DESC, createdAt DESC
+                """,
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val txId = cursor.getString(0)
+                    val studentId = cursor.getString(1)
+                    val rawAmount = cursor.getInt(2)
+                    val rawTag = cursor.getString(3) ?: continue
+                    val txDate = cursor.getString(4) ?: cursor.getString(5) ?: "1970-01-01T00:00:00.000Z"
+                    val cleanName = rawTag.trim().replace(Regex("^#+"), "").trim()
+                    if (cleanName.isEmpty()) continue
+                    val key = cleanName.lowercase(Locale.ROOT)
+                    val tagId = tagIdsByLower.getOrPut(key) {
+                        val newId = UUID.randomUUID().toString()
+                        db.execSQL(
+                            "INSERT INTO tags (id, name, createdAt, updatedAt) VALUES (?, ?, ?, ?)",
+                            arrayOf<Any>(newId, cleanName, txDate, txDate),
+                        )
+                        newId
+                    }
+                    val pair = tagId to studentId
+                    if (seenPairs.add(pair)) {
+                        val absAmount = kotlin.math.abs(rawAmount)
+                        if (absAmount > 0) {
+                            db.execSQL(
+                                "INSERT INTO tag_allocations (id, tagId, transactionId, studentId, amountPaise, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
+                                arrayOf<Any>(UUID.randomUUID().toString(), tagId, txId, studentId, absAmount, txDate),
+                            )
+                        }
+                    }
+                }
+            }
+
+            db.execSQL("UPDATE transactions SET tag = NULL WHERE tag IS NOT NULL")
+        }
+    }
+
     fun run(db: SupportSQLiteDatabase, oldVersion: Int) {
         if (oldVersion < 2) MIGRATION_1_2.migrate(db)
         if (oldVersion < 3) MIGRATION_2_3.migrate(db)
         if (oldVersion < 4) MIGRATION_3_4.migrate(db)
         if (oldVersion < 5) MIGRATION_4_5.migrate(db)
+        if (oldVersion < 6) MIGRATION_5_6.migrate(db)
     }
 
     private fun addColumnIfMissing(db: SupportSQLiteDatabase, table: String, columnDef: String) {

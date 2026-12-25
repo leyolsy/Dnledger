@@ -67,6 +67,7 @@ data class AddTransactionDraft(
     val source: String?,
     val date: Instant,
     val tag: String?,
+    val tagAmountPaise: Int? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -155,6 +156,7 @@ fun AddTransactionContent(
     var amount by remember(initialAmountPaise) { mutableStateOf(TextFieldValue(initialAmountText)) }
     var note by remember { mutableStateOf(TextFieldValue()) }
     var tag by remember { mutableStateOf(TextFieldValue()) }
+    var tagAmount by remember { mutableStateOf(TextFieldValue()) }
 
     LaunchedEffect(Unit) {
         try {
@@ -210,6 +212,12 @@ fun AddTransactionContent(
                 val rawTag = tag.text.trim().ifEmpty { null }
                 val strippedTag = rawTag?.replace(Regex("^#+"), "")?.trim()
                 val cleanTag = if (!strippedTag.isNullOrEmpty()) strippedTag else null
+                val parsedTagAmount = if (cleanTag != null && tagAmount.text.isNotBlank()) {
+                    runCatching { AppCurrency.parseRupeesToPaise(tagAmount.text) }.getOrNull()
+                        ?.takeIf { it > 0 && it <= kotlin.math.abs(finalAmountPaise) }
+                } else {
+                    null
+                }
                 val draft = AddTransactionDraft(
                     type = selectedType,
                     amountPaise = finalAmountPaise,
@@ -217,6 +225,7 @@ fun AddTransactionContent(
                     source = source,
                     date = selectedDate,
                     tag = cleanTag,
+                    tagAmountPaise = parsedTagAmount,
                 )
                 val saved = onSubmit(saveStudent, draft)
                 onSaved(saved)
@@ -249,10 +258,11 @@ fun AddTransactionContent(
         TransactionType.RETURNED_TO_TEACHER -> stringResource(R.string.tx_submit_student_returned)
         TransactionType.ADJUSTMENT -> stringResource(R.string.tx_submit_adjustment)
     }
+    val palette = rememberLedgerPalette()
     val accentColor = when (selectedType) {
-        TransactionType.RECEIVED, TransactionType.RETURNED_TO_TEACHER -> colorScheme.tertiary
-        TransactionType.GIVEN, TransactionType.RETURNED_TO_STUDENT -> colorScheme.error
-        TransactionType.ADJUSTMENT -> colorScheme.primary
+        TransactionType.RECEIVED, TransactionType.RETURNED_TO_TEACHER -> palette.green
+        TransactionType.GIVEN, TransactionType.RETURNED_TO_STUDENT -> palette.amber
+        TransactionType.ADJUSTMENT -> palette.ink
     }
 
     Column(
@@ -380,37 +390,59 @@ fun AddTransactionContent(
         )
 
         if (availableTags.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(spacing.xs))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(spacing.xs),
-            ) {
-                for (suggestion in availableTags.take(8)) {
-                    val isSelected = tag.text.trim().lowercase(Locale.ROOT) ==
-                        suggestion.lowercase(Locale.ROOT)
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            tag = TextFieldValue(if (isSelected) "" else suggestion)
-                        },
-                        label = {
-                            Text(
-                                text = "#$suggestion",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (isSelected) {
-                                        colorScheme.onPrimaryContainer
-                                    } else {
-                                        colorScheme.onSurfaceVariant
-                                    },
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                            )
-                        },
-                        leadingIcon = {},
-                    )
+            val tagFilter = tag.text.trim().removePrefix("#").lowercase(Locale.ROOT)
+            val matchingTags = if (tagFilter.isEmpty()) availableTags else availableTags.filter {
+                it.lowercase(Locale.ROOT).contains(tagFilter)
+            }
+            if (matchingTags.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(spacing.xs))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    for (suggestion in matchingTags) {
+                        val isSelected = tag.text.trim().lowercase(Locale.ROOT) ==
+                            suggestion.lowercase(Locale.ROOT)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                tag = TextFieldValue(if (isSelected) "" else suggestion)
+                                if (isSelected) tagAmount = TextFieldValue()
+                            },
+                            label = {
+                                Text(
+                                    text = "#$suggestion",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (isSelected) {
+                                            colorScheme.onPrimaryContainer
+                                        } else {
+                                            colorScheme.onSurfaceVariant
+                                        },
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                )
+                            },
+                            leadingIcon = {},
+                        )
+                    }
                 }
             }
+        }
+
+        if (tag.text.trim().removePrefix("#").isNotEmpty()) {
+            Spacer(modifier = Modifier.height(spacing.xs))
+            TextField(
+                value = tagAmount,
+                onValueChange = { tagAmount = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Tag amount (optional, defaults to full)") },
+                prefix = { Text("₹ ") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                ),
+            )
         }
 
         Spacer(modifier = Modifier.height(spacing.sm))

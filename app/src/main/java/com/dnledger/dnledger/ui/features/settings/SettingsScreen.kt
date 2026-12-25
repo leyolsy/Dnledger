@@ -344,10 +344,15 @@ private fun openBrowserUrl(context: Context, url: String): Boolean {
 }
 
 internal fun restoreDialogMessage(backup: BackupPreview): String {
-    val voidedSuffix = if (backup.voidedCount > 0) " (${backup.voidedCount} voided)" else ""
+    val skippedNote = if (backup.skippedVoidedCount > 0) {
+        " (${backup.skippedVoidedCount} old voided skipped)"
+    } else {
+        ""
+    }
+    val tagsLine = if (backup.tags.isNotEmpty()) "\n${backup.tags.size} tags" else ""
     return "This replaces everything on this phone with:\n\n" +
         "${backup.students.size} students\n" +
-        "${backup.transactions.size} transactions$voidedSuffix\n" +
+        "${backup.transactions.size} transactions$skippedNote$tagsLine\n" +
         "${backup.personalItems.size} personal items\n" +
         "${backup.repayments.size} repayments"
 }

@@ -123,8 +123,8 @@ interface PersonalDao {
         setItemStatus(itemId, newStatus, now)
     }
 
-    @Query("UPDATE personal_items SET status = 'archived' WHERE id = :id")
-    suspend fun archive(id: String)
+    @Query("DELETE FROM personal_items WHERE id = :id")
+    suspend fun deleteItem(id: String)
 
     @Query("DELETE FROM personal_repayments WHERE id = :id")
     suspend fun deleteRepaymentRow(id: String)

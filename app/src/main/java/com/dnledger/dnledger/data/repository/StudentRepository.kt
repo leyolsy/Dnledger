@@ -42,9 +42,9 @@ class StudentRepository(
 
     suspend fun getById(id: String): Student? = dao.getById(id)
 
-    suspend fun getAll(includeArchived: Boolean = false): List<Student> = dao.getAll(includeArchived)
+    suspend fun getAll(): List<Student> = dao.getAll()
 
-    fun observeAll(): Flow<List<Student>> = dao.observeAll(activeOnly = true)
+    fun observeAll(): Flow<List<Student>> = dao.observeAll()
 
     fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()
 
@@ -52,14 +52,6 @@ class StudentRepository(
 
     suspend fun update(student: Student) {
         dao.update(student.copy(updatedAt = clock()))
-    }
-
-    suspend fun archive(id: String) {
-        dao.archive(id, clock())
-    }
-
-    suspend fun restore(id: String) {
-        dao.restore(id, clock())
     }
 
     suspend fun delete(id: String) {

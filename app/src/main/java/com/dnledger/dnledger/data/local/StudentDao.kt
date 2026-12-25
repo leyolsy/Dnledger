@@ -41,23 +41,15 @@ interface StudentDao {
     @Query("SELECT * FROM students WHERE id = :id")
     suspend fun getById(id: String): Student?
 
-    @Query("SELECT * FROM students WHERE status = 'active' ORDER BY name ASC")
-    suspend fun queryAllActive(): List<Student>
-
     @Query("SELECT * FROM students ORDER BY name ASC")
-    suspend fun queryAllIncludingArchived(): List<Student>
+    suspend fun queryAllStudents(): List<Student>
 
-    suspend fun getAll(includeArchived: Boolean = false): List<Student> =
-        if (includeArchived) queryAllIncludingArchived() else queryAllActive()
-
-    @Query("SELECT * FROM students WHERE status = 'active' ORDER BY name ASC")
-    fun observeActiveStudents(): Flow<List<Student>>
+    suspend fun getAll(): List<Student> = queryAllStudents()
 
     @Query("SELECT * FROM students ORDER BY name ASC")
     fun observeAllStudents(): Flow<List<Student>>
 
-    fun observeAll(activeOnly: Boolean): Flow<List<Student>> =
-        if (activeOnly) observeActiveStudents() else observeAllStudents()
+    fun observeAll(): Flow<List<Student>> = observeAllStudents()
 
     @Query("SELECT * FROM students WHERE phone = :phone LIMIT 1")
     suspend fun queryByPhone(phone: String): Student?
@@ -67,17 +59,11 @@ interface StudentDao {
         if (normalized.isEmpty()) return queryByPhone(phone)
         val exact = queryByPhone(phone)
         if (exact != null) return exact
-        return queryAllActive().firstOrNull { student ->
+        return queryAllStudents().firstOrNull { student ->
             val candidate = student.phone ?: return@firstOrNull false
             normalizePhone(candidate) == normalized
         }
     }
-
-    @Query("UPDATE students SET status = 'archived', updatedAt = :updatedAt WHERE id = :id")
-    suspend fun archive(id: String, updatedAt: Instant)
-
-    @Query("UPDATE students SET status = 'active', updatedAt = :updatedAt WHERE id = :id")
-    suspend fun restore(id: String, updatedAt: Instant)
 
     @Query("DELETE FROM students WHERE id = :id")
     suspend fun delete(id: String)

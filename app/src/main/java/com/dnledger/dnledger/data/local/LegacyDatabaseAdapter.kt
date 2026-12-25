@@ -125,7 +125,7 @@ object LegacyDatabaseAdapter {
         }
     }
 
-    private class LegacyCallback : SupportSQLiteOpenHelper.Callback(5) {
+    private class LegacyCallback : SupportSQLiteOpenHelper.Callback(6) {
         override fun onCreate(db: SupportSQLiteDatabase) = Unit
 
         override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dnledger.dnledger.R
 import com.dnledger.dnledger.domain.model.Transaction
+import com.dnledger.dnledger.domain.model.TransactionTagView
 import com.dnledger.dnledger.domain.model.TransactionType
 import com.dnledger.dnledger.domain.util.AppCurrency
 import com.dnledger.dnledger.domain.util.AppDate
@@ -58,6 +59,7 @@ import com.dnledger.dnledger.ui.icons.AppIcons
 import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import com.dnledger.dnledger.ui.util.rememberReduceMotion
 import java.util.Locale
+import kotlin.math.abs
 
 enum class ActivityFilter(val labelRes: Int) {
     ALL(R.string.action_all),
@@ -74,6 +76,7 @@ fun RecentActivitySection(
     onTransactionTap: (String) -> Unit,
     onTagTap: (String) -> Unit,
     modifier: Modifier = Modifier,
+    tagsByTransaction: Map<String, List<TransactionTagView>> = emptyMap(),
 ) {
     val palette = rememberHomePalette()
     val cardShape = RoundedCornerShape(18.dp)
@@ -82,8 +85,8 @@ fun RecentActivitySection(
     val filteredTransactions = remember(transactions, selectedFilter) {
         when (selectedFilter) {
             ActivityFilter.ALL -> transactions
-            ActivityFilter.IN -> transactions.filter { !it.isVoided && it.signedAmountPaise > 0 }
-            ActivityFilter.OUT -> transactions.filter { !it.isVoided && it.signedAmountPaise < 0 }
+            ActivityFilter.IN -> transactions.filter { it.signedAmountPaise > 0 }
+            ActivityFilter.OUT -> transactions.filter { it.signedAmountPaise < 0 }
         }
     }
 
@@ -202,7 +205,6 @@ fun RecentActivitySection(
                         )
                     }
                     val netPaise = groupItems
-                        .filterNot { it.isVoided }
                         .sumOf { it.signedAmountPaise }
                     val countLabel = if (groupItems.size == 1) {
                         stringResource(R.string.home_entry_count_one)
@@ -258,6 +260,7 @@ fun RecentActivitySection(
                         runningIndex++
                         HomeActivityRow(
                             transaction = tx,
+                            tags = tagsByTransaction[tx.id].orEmpty(),
                             studentName = studentNames[tx.studentId] ?: stringResource(R.string.tx_default_student),
                             animDelayMs = animDelay,
                             filterKey = selectedFilter,
@@ -275,6 +278,7 @@ fun RecentActivitySection(
 @Composable
 private fun HomeActivityRow(
     transaction: Transaction,
+    tags: List<TransactionTagView>,
     studentName: String,
     animDelayMs: Int,
     filterKey: ActivityFilter,
@@ -307,23 +311,17 @@ private fun HomeActivityRow(
         label = "txRowOffset",
     )
 
-    val isVoided = transaction.isVoided
     val isCredit = transaction.isCredit
-    val accent = when {
-        isVoided -> palette.muted
-        isCredit -> palette.green
-        else -> palette.amber
-    }
-    val iconBg = when {
-        isVoided -> palette.shareTrack
-        isCredit -> palette.greenSoft
-        else -> palette.amberSoft
-    }
-    val displayPaise = if (isVoided) 0 else transaction.signedAmountPaise
+    val hasTags = tags.isNotEmpty()
+    val accent = if (isCredit) palette.green else palette.amber
+    val iconBg = if (isCredit) palette.greenSoft else palette.amberSoft
+    val rowBg = if (hasTags) iconBg.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.Transparent
+    val txAbsPaise = abs(transaction.amountPaise)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(rowBg)
             .graphicsLayer {
                 this.alpha = alpha
                 translationY = offsetY
@@ -376,15 +374,7 @@ private fun HomeActivityRow(
                         fontSize = 12.sp,
                     ),
                 )
-                if (isVoided) {
-                    ActivityTagPill(
-                        label = stringResource(R.string.home_voided),
-                        bgColor = palette.tagBg,
-                        textColor = palette.muted,
-                    )
-                }
-                if (!isVoided &&
-                    transaction.type == TransactionType.RECEIVED &&
+                if (transaction.type == TransactionType.RECEIVED &&
                     transaction.paymentMode != null
                 ) {
                     ActivityTagPill(
@@ -393,13 +383,17 @@ private fun HomeActivityRow(
                         textColor = palette.ink,
                     )
                 }
-                val tag = transaction.tag
-                if (!isVoided && !tag.isNullOrBlank()) {
+                tags.forEach { tagView ->
+                    val label = if (tagView.amountPaise < txAbsPaise || tags.size > 1) {
+                        "#${tagView.tagName} · ${AppCurrency.formatPaiseUnsigned(tagView.amountPaise)}"
+                    } else {
+                        "#${tagView.tagName}"
+                    }
                     ActivityTagPill(
-                        label = "#$tag",
-                        bgColor = palette.tagBg,
-                        textColor = palette.ink,
-                        onClick = { onTagTap(tag) },
+                        label = label,
+                        bgColor = iconBg,
+                        textColor = accent,
+                        onClick = { onTagTap(tagView.tagId) },
                     )
                 }
                 val note = transaction.note
@@ -421,10 +415,9 @@ private fun HomeActivityRow(
         Spacer(modifier = Modifier.width(2.dp))
 
         Text(
-            text = AppCurrency.formatPaise(displayPaise),
+            text = AppCurrency.formatPaise(transaction.signedAmountPaise),
             maxLines = 1,
             softWrap = false,
-            textDecoration = if (isVoided) TextDecoration.LineThrough else null,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontFamily = HankenGrotesk,
                 color = accent,

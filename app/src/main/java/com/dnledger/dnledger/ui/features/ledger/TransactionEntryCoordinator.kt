@@ -79,10 +79,11 @@ fun TransactionEntryCoordinator(
                     note = draft.note,
                     source = draft.source,
                     date = draft.date,
-                    tag = draft.tag,
+                    tagName = draft.tag,
+                    tagAmountPaise = draft.tagAmountPaise,
                 )
             },
-            loadTags = { viewModel.getDistinctTags() },
+            loadTags = { viewModel.getAllTags().map { it.name } },
             onDismiss = onDismissRequest,
             onSaved = { tx ->
                 onTransactionLogged(tx)
@@ -95,7 +96,7 @@ fun TransactionEntryCoordinator(
                     )
                     if (result == SnackbarResult.ActionPerformed) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.voidTransaction(tx.id)
+                        viewModel.deleteTransaction(tx.id)
                     }
                 }
             },

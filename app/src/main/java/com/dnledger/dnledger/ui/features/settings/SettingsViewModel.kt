@@ -12,6 +12,7 @@ import com.dnledger.dnledger.data.repository.BackupPreview
 import com.dnledger.dnledger.data.repository.BackupService
 import com.dnledger.dnledger.data.repository.PersonalRepository
 import com.dnledger.dnledger.data.repository.StudentRepository
+import com.dnledger.dnledger.data.repository.TagRepository
 import com.dnledger.dnledger.data.repository.TransactionRepository
 import com.dnledger.dnledger.data.service.ApkDownloadResult
 import com.dnledger.dnledger.data.service.AppUpdateDownloader
@@ -111,6 +112,7 @@ class SettingsViewModel(
     private val studentRepository: StudentRepository? = null,
     private val transactionRepository: TransactionRepository? = null,
     private val personalRepository: PersonalRepository? = null,
+    private val tagRepository: TagRepository? = null,
     private val database: DnledgerDatabase? = null,
 ) : ViewModel() {
 
@@ -360,6 +362,7 @@ class SettingsViewModel(
                     studentRepo = studentRepo,
                     transactionRepo = txRepo,
                     personalRepo = personalRepo,
+                    tagRepo = tagRepository,
                 )
 
                 ExportFormat.JSON -> ShareService.exportJson(
@@ -367,6 +370,7 @@ class SettingsViewModel(
                     studentRepo = studentRepo,
                     transactionRepo = txRepo,
                     personalRepo = personalRepo,
+                    tagRepo = tagRepository,
                 )
             }
             if (ok) {

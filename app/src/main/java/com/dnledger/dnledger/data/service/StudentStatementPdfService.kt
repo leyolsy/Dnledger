@@ -5,6 +5,7 @@ import android.graphics.Paint
 import com.dnledger.dnledger.domain.model.PaiseBalance
 import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.model.Transaction
+import com.dnledger.dnledger.domain.model.TransactionTagView
 import com.dnledger.dnledger.domain.model.TransactionType
 import com.dnledger.dnledger.domain.util.AppCurrency
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +31,6 @@ data class StudentStatementLedger(
 object StudentStatementPdfService {
     fun computeLedger(transactions: List<Transaction>): StudentStatementLedger {
         val sorted = transactions
-            .filter { !it.isVoided }
             .sortedBy { it.date }
         val entries = mutableListOf<StudentStatementEntry>()
         var runningBalance = 0
@@ -76,6 +76,7 @@ object StudentStatementPdfService {
         student: Student,
         balance: PaiseBalance,
         transactions: List<Transaction>,
+        tagsByTransaction: Map<String, List<TransactionTagView>> = emptyMap(),
     ): ByteArray = withContext(Dispatchers.IO) {
         val fonts = loadPdfFonts(context)
         val canRenderRupee = fonts.canRenderRupee
@@ -376,14 +377,7 @@ object StudentStatementPdfService {
             )
 
             if (entriesDesc.isEmpty()) {
-                val voidedCount = transactions.count { it.isVoided }
-                val emptyMessage = if (voidedCount > 0) {
-                    val unit = if (voidedCount == 1) "entry" else "entries"
-                    "No active payment records found ($voidedCount voided $unit excluded)."
-                } else {
-                    "No active payment records found for this student account."
-                }
-                drawEmptyBox(layout, fonts, emptyMessage)
+                drawEmptyBox(layout, fonts, "No payment records found for this student account.")
                 layout.advance(18f)
             } else {
                 val frame = PdfTableFrame(
@@ -399,7 +393,14 @@ object StudentStatementPdfService {
 
                 entriesDesc.forEach { entry ->
                     val tx = entry.transaction
-                    val tagText = tx.tag?.takeIf { it.isNotEmpty() }?.let { "#$it" }
+                    val txTags = tagsByTransaction[tx.id].orEmpty()
+                    val tagText = txTags.takeIf { it.isNotEmpty() }?.joinToString(", ") { view ->
+                        if (view.amountPaise < kotlin.math.abs(tx.amountPaise) || txTags.size > 1) {
+                            "#${view.tagName} ${money(view.amountPaise)}"
+                        } else {
+                            "#${view.tagName}"
+                        }
+                    } ?: tx.tag?.takeIf { it.isNotEmpty() }?.let { "#$it" }
                     val noteBody = listOfNotNull(
                         tx.note?.takeIf { it.isNotEmpty() },
                         tx.reference?.takeIf { it.isNotEmpty() }?.let { "Ref: $it" },
@@ -558,7 +559,7 @@ object StudentStatementPdfService {
                 layout = layout,
                 fonts = fonts,
                 title = "Local Record & Audit Note",
-                subtitle = "Generated directly from the local device database. Voided transactions are excluded from this statement.",
+                subtitle = "Generated directly from the local device database.",
                 rightTitle = "DNledger · Local Record",
                 rightSubtitle = pdfDateTime(now),
             )

@@ -129,8 +129,8 @@ fun PersonalListScreen(
             onRepay = { amountPaise, note ->
                 container.personalViewModel.repay(currentItem.id, amountPaise, note)
             },
-            onArchive = {
-                container.personalViewModel.archive(currentItem.id)
+            onDelete = {
+                container.personalViewModel.delete(currentItem.id)
             },
             onRepaymentSaved = { repaymentId, amountPaise ->
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

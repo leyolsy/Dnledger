@@ -497,21 +497,20 @@ object SummaryPdfService {
 
                     val acctPaint = pdfPaint(
                         fonts, 7.4f,
-                        if (tx.isVoided) PdfInk.muted else PdfInk.ink,
-                        weight = if (tx.isVoided) PdfWeight.Regular else PdfWeight.Semibold,
+                        PdfInk.ink,
+                        weight = PdfWeight.Semibold,
                     )
                     auditLayout.drawCell(rowCanvas, acctPaint.centeredBaseline(centerY), 1, item.counterpartyName, acctPaint)
 
-                    val typeText = if (tx.isVoided) "Voided" else tx.type.label
+                    val typeText = tx.type.label
                     val txColor = when {
-                        tx.isVoided -> PdfInk.muted
                         tx.isCredit -> PdfInk.green
                         tx.type == TransactionType.ADJUSTMENT && tx.signedAmountPaise == 0 -> PdfInk.muted
                         else -> PdfInk.amber
                     }
                     val typePaint = pdfPaint(
                         fonts, 6.9f, txColor,
-                        weight = if (tx.isVoided) PdfWeight.Regular else PdfWeight.Medium,
+                        weight = PdfWeight.Medium,
                     )
                     auditLayout.drawCell(rowCanvas, typePaint.centeredBaseline(centerY), 2, typeText, typePaint)
 
@@ -524,15 +523,10 @@ object SummaryPdfService {
 
                     val amtPaint = pdfPaint(
                         fonts, 7.4f, txColor,
-                        weight = if (tx.isVoided) PdfWeight.Regular else PdfWeight.Bold,
+                        weight = PdfWeight.Bold,
                         numeric = true,
-                        strikeThru = tx.isVoided,
                     )
-                    val amtText = if (tx.isVoided) {
-                        money(tx.amountPaise, isSigned = false)
-                    } else {
-                        money(tx.signedAmountPaise, isSigned = tx.signedAmountPaise != 0)
-                    }
+                    val amtText = money(tx.signedAmountPaise, isSigned = tx.signedAmountPaise != 0)
                     auditLayout.drawCell(rowCanvas, amtPaint.centeredBaseline(centerY), 4, amtText, amtPaint)
                     layout.advance(rowH)
                 }
@@ -544,7 +538,7 @@ object SummaryPdfService {
                 layout = layout,
                 fonts = fonts,
                 title = "Local Record & Reconciliation",
-                subtitle = "Generated directly from the local device database. Voided transactions are excluded from totals.",
+                subtitle = "Generated directly from the local device database.",
                 rightTitle = "DNledger · Local Audit",
                 rightSubtitle = pdfShortDate(data.generatedAt),
             )

@@ -33,9 +33,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -123,6 +123,12 @@ fun StudentDetailScreen(
     val streamedTransactions by remember(studentId) {
         viewModel.observeTransactions(studentId)
     }.collectAsStateWithLifecycle(initialValue = null)
+    val studentTagViews by remember(studentId) {
+        viewModel.observeTagViewsForStudent(studentId)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val tagsByTransaction = remember(studentTagViews) {
+        studentTagViews.groupBy { it.transactionId }
+    }
     val transactions = streamedTransactions ?: emptyList()
     val isLoading = student == null || streamedTransactions == null
 
@@ -130,6 +136,8 @@ fun StudentDetailScreen(
     var recordRequest by remember { mutableStateOf<RecordMoneyRequest?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
     var overdraw by remember { mutableStateOf<OverdrawState?>(null) }
+    var managingTransaction by remember { mutableStateOf<Transaction?>(null) }
+    var openTagSheetId by remember { mutableStateOf<String?>(null) }
     var selectedFilter by rememberSaveable { mutableStateOf(DetailTxFilter.ALL) }
     var staggerEnabled by remember { mutableStateOf(true) }
 
@@ -176,33 +184,23 @@ fun StudentDetailScreen(
         )
     }
 
-    fun confirmArchive(current: Student, balance: PaiseBalance) {
-        scope.launch {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            val confirmed = confirm.show(
-                title = context.getString(R.string.students_archive_title),
-                message = context.getString(
-                    R.string.students_archive_message,
-                    current.name,
-                    AppCurrency.formatPaiseUnsigned(balance.paise),
-                ),
-                confirmLabel = context.getString(R.string.action_archive),
-            )
-            if (confirmed) {
-                viewModel.archiveStudent(current.id)
-                onBack()
-            }
-        }
-    }
-
     fun confirmDelete(current: Student) {
         scope.launch {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            val balancePaise = viewModel.cachedBalance(current.id).paise
+            val txCount = runCatching { viewModel.countTransactionsForStudent(current.id) }.getOrDefault(transactions.size)
+            val tagCount = runCatching { viewModel.countTagAllocationsForStudent(current.id) }.getOrDefault(studentTagViews.size)
+            val detailParts = buildList {
+                if (balancePaise != 0) add("Balance ${AppCurrency.formatPaise(balancePaise)}")
+                if (txCount > 0) add("$txCount ${if (txCount == 1) "entry" else "entries"}")
+                if (tagCount > 0) add("$tagCount ${if (tagCount == 1) "tagged" else "tagged"}")
+            }.joinToString(" · ").ifEmpty { null }
             val confirmed = confirm.show(
                 title = context.getString(R.string.students_delete_title),
-                message = context.getString(R.string.students_delete_detail_message, current.name),
+                message = "Permanently delete ${current.name}? All their entries and tagged amounts will be removed.",
                 confirmLabel = context.getString(R.string.action_delete),
                 isDestructive = true,
+                detailLabel = detailParts,
             )
             if (confirmed) {
                 viewModel.deleteStudent(current.id)
@@ -211,45 +209,34 @@ fun StudentDetailScreen(
         }
     }
 
-    fun confirmVoid(tx: Transaction) {
+    fun confirmDeleteTransaction(tx: Transaction) {
         scope.launch {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             val lowerType = tx.type.label.lowercase(Locale.ROOT)
-            val amountStr = AppCurrency.formatPaiseUnsigned(tx.amountPaise)
-            val confirmed = confirm.show(
-                title = context.getString(R.string.detail_void_title),
-                message = context.getString(R.string.detail_void_message, lowerType, amountStr),
-                confirmLabel = context.getString(R.string.action_void),
-                isDestructive = true,
-            )
-            if (confirmed) {
-                viewModel.voidTransaction(tx.id)
-                val absAmount = AppCurrency.formatPaiseUnsigned(abs(tx.amountPaise))
-                val result = snackbarHostState.showInstant(
-                    message = context.getString(R.string.detail_voided_snackbar, lowerType, absAmount),
-                    actionLabel = context.getString(R.string.action_undo),
-                )
-                if (result == SnackbarResult.ActionPerformed) {
-                    viewModel.unvoidTransaction(tx.id)
+            val amountStr = AppCurrency.formatPaiseUnsigned(abs(tx.amountPaise))
+            val tagList = tagsByTransaction[tx.id].orEmpty()
+            val detailParts = buildList {
+                add("${tx.type.label} · $amountStr")
+                if (tagList.isNotEmpty()) {
+                    add(tagList.joinToString(", ") { "#${it.tagName}" })
                 }
-            }
-        }
-    }
-
-    fun confirmUnvoid(tx: Transaction) {
-        scope.launch {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            val lowerType = tx.type.label.lowercase(Locale.ROOT)
-            val absAmount = AppCurrency.formatPaiseUnsigned(abs(tx.amountPaise))
+            }.joinToString(" · ")
             val confirmed = confirm.show(
-                title = context.getString(R.string.detail_restore_title),
-                message = context.getString(R.string.detail_restore_message, lowerType, absAmount),
-                confirmLabel = context.getString(R.string.action_restore),
+                title = "Delete transaction?",
+                message = if (tagList.isNotEmpty()) {
+                    "Delete this $lowerType of $amountStr? Its attached tag amounts will also be removed."
+                } else {
+                    "Delete this $lowerType of $amountStr? This permanently updates the balance."
+                },
+                confirmLabel = context.getString(R.string.action_delete),
+                isDestructive = true,
+                detailLabel = detailParts,
             )
             if (confirmed) {
-                viewModel.unvoidTransaction(tx.id)
+                viewModel.deleteTransaction(tx.id)
                 snackbarHostState.showInstant(
-                    message = context.getString(R.string.detail_restored_snackbar),
+                    message = "Deleted $lowerType of $amountStr",
+                    duration = SnackbarDuration.Short,
                 )
             }
         }
@@ -261,21 +248,21 @@ fun StudentDetailScreen(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         scope.launch {
             try {
-                // Always fetch authoritative student, balance, and transactions directly from Room
+                // Always fetch authoritative student, balance, transactions, and tags directly from Room
                 // so PDFs are never generated with an empty/stale Flow snapshot.
                 val freshStudent = viewModel.getStudent(current.id) ?: current
                 val freshTransactions = viewModel.getTransactions(current.id)
                 val freshBalance = viewModel.getBalance(current.id)
-                val activeCount = freshTransactions.count { !it.isVoided }
+                val freshTags = viewModel.getTagViewsForStudent(current.id).groupBy { it.transactionId }
                 AppLogger.pdf(
-                    "Exporting statement for ${freshStudent.id.take(8)}: " +
-                        "total=${freshTransactions.size}, active=$activeCount, voided=${freshTransactions.size - activeCount}",
+                    "Exporting statement for ${freshStudent.id.take(8)}: total=${freshTransactions.size}",
                 )
                 val pdfBytes = StudentStatementPdfService.generateStatement(
                     context = context,
                     student = freshStudent,
                     balance = freshBalance,
                     transactions = freshTransactions,
+                    tagsByTransaction = freshTags,
                 )
                 val safeName = Regex("[^a-zA-Z0-9_-]").replace(freshStudent.name, "_")
                 val today = LocalDate.now(ZoneId.systemDefault()).toString()
@@ -322,19 +309,19 @@ fun StudentDetailScreen(
     }
     val totalInPaise = remember(transactions) {
         transactions
-            .filter { !it.isVoided && it.signedAmountPaise > 0 }
+            .filter { it.signedAmountPaise > 0 }
             .sumOf { it.signedAmountPaise.toLong() }
     }
     val totalOutPaise = remember(transactions) {
         transactions
-            .filter { !it.isVoided && it.signedAmountPaise < 0 }
+            .filter { it.signedAmountPaise < 0 }
             .sumOf { abs(it.signedAmountPaise).toLong() }
     }
     val filteredTransactions = remember(transactions, selectedFilter) {
         when (selectedFilter) {
             DetailTxFilter.ALL -> transactions
-            DetailTxFilter.IN -> transactions.filter { !it.isVoided && it.signedAmountPaise > 0 }
-            DetailTxFilter.OUT -> transactions.filter { !it.isVoided && it.signedAmountPaise < 0 }
+            DetailTxFilter.IN -> transactions.filter { it.signedAmountPaise > 0 }
+            DetailTxFilter.OUT -> transactions.filter { it.signedAmountPaise < 0 }
         }
     }
     val groupedByDate = remember(filteredTransactions) {
@@ -356,14 +343,12 @@ fun StudentDetailScreen(
         topBar = {
             StudentDetailTopBar(
                 student = current,
-                balance = balance,
                 entryCount = if (isLoading) null else transactions.size,
                 isExportingPdf = isExportingPdf,
                 onBack = onBack,
                 onShare = { showShareSheet = true },
                 onFixBalance = { current?.let { openAddSheet(it, TransactionType.ADJUSTMENT) } },
                 onExportPdf = { current?.let(::exportPdfStatement) },
-                onArchive = { current?.let { confirmArchive(it, balance) } },
                 onDelete = { current?.let(::confirmDelete) },
             )
         },
@@ -448,7 +433,6 @@ fun StudentDetailScreen(
                                                     )
                                                 }
                                                 val netPaise = groupItems
-                                                    .filterNot { it.isVoided }
                                                     .sumOf { it.signedAmountPaise }
                                                 val countLabel = if (groupItems.size == 1) {
                                                     stringResource(R.string.home_entry_count_one)
@@ -500,21 +484,27 @@ fun StudentDetailScreen(
                                                             color = palette.line,
                                                         )
                                                     }
-                                                    val handler = if (tx.isVoided) {
-                                                        { confirmUnvoid(tx) }
-                                                    } else {
-                                                        { confirmVoid(tx) }
-                                                    }
+                                                    val txTags = tagsByTransaction[tx.id].orEmpty()
                                                     StaggeredEntrance(
                                                         index = runningIndex++,
                                                         enabled = staggerEnabled,
                                                     ) {
                                                         TransactionTile(
                                                             transaction = tx,
+                                                            tags = txTags,
                                                             showTime = true,
                                                             dayGrouped = true,
-                                                            onTap = handler,
-                                                            onLongPress = handler,
+                                                            onTap = {
+                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                managingTransaction = tx
+                                                            },
+                                                            onLongPress = {
+                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                managingTransaction = tx
+                                                            },
+                                                            onTagTap = { tagId ->
+                                                                openTagSheetId = tagId
+                                                            },
                                                         )
                                                     }
                                                 }
@@ -582,6 +572,45 @@ fun StudentDetailScreen(
         }
     }
 
+    val activeManagedTx = managingTransaction?.let { open ->
+        transactions.firstOrNull { it.id == open.id }
+    }
+    if (activeManagedTx != null && current != null) {
+        TransactionManageSheetHost(
+            transaction = activeManagedTx,
+            studentName = current.name,
+            assignedTags = tagsByTransaction[activeManagedTx.id].orEmpty(),
+            viewModel = viewModel,
+            onDismiss = { managingTransaction = null },
+            onOpenTag = { tagId -> openTagSheetId = tagId },
+            onRequestDelete = { tx -> confirmDeleteTransaction(tx) },
+            onFeedback = { msg ->
+                scope.launch {
+                    snackbarHostState.showInstant(message = msg, duration = SnackbarDuration.Short)
+                }
+            },
+        )
+    }
+
+    val activeTagSheetId = openTagSheetId
+    if (activeTagSheetId != null) {
+        ModalBottomSheet(
+            onDismissRequest = { openTagSheetId = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.background,
+        ) {
+            TagSummaryContent(
+                viewModel = viewModel,
+                initialTag = null,
+                initialTagId = activeTagSheetId,
+                onDismiss = { openTagSheetId = null },
+                onOpenStudentDetail = {
+                    openTagSheetId = null
+                },
+            )
+        }
+    }
+
     TransactionEntryCoordinator(
         request = recordRequest,
         overdraw = overdraw,
@@ -605,14 +634,12 @@ fun StudentDetailScreen(
 @Composable
 private fun StudentDetailTopBar(
     student: Student?,
-    balance: PaiseBalance,
     entryCount: Int?,
     isExportingPdf: Boolean,
     onBack: () -> Unit,
     onShare: () -> Unit,
     onFixBalance: () -> Unit,
     onExportPdf: () -> Unit,
-    onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val palette = rememberLedgerPalette()
@@ -780,59 +807,31 @@ private fun StudentDetailTopBar(
                         thickness = 1.dp,
                         color = palette.line,
                     )
-                    if (balance.paise != 0) {
-                        DropdownMenuItem(
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = AppIcons.Archive,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = palette.amber,
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.detail_archive_student),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = HankenGrotesk,
-                                        color = palette.amber,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onArchive()
-                            },
-                        )
-                    } else {
-                        DropdownMenuItem(
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = AppIcons.Trash2,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = palette.danger,
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.detail_delete_student),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = HankenGrotesk,
-                                        color = palette.danger,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onDelete()
-                            },
-                        )
-                    }
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = AppIcons.Trash2,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = palette.danger,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = stringResource(R.string.detail_delete_student),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = palette.danger,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                    )
                 }
             }
         }

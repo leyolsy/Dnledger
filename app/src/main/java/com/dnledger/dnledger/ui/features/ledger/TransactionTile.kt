@@ -2,16 +2,19 @@ package com.dnledger.dnledger.ui.features.ledger
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,19 +25,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dnledger.dnledger.domain.model.PaymentMode
 import com.dnledger.dnledger.domain.model.Transaction
+import com.dnledger.dnledger.domain.model.TransactionTagView
 import com.dnledger.dnledger.domain.model.TransactionType
 import com.dnledger.dnledger.domain.util.AppCurrency
 import com.dnledger.dnledger.domain.util.AppDate
@@ -42,6 +44,7 @@ import com.dnledger.dnledger.ui.icons.AppIcons
 import com.dnledger.dnledger.ui.theme.DNledgerTheme
 import com.dnledger.dnledger.ui.theme.HankenGrotesk
 import java.time.Instant
+import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -49,6 +52,7 @@ fun TransactionTile(
     transaction: Transaction,
     modifier: Modifier = Modifier,
     studentName: String? = null,
+    tags: List<TransactionTagView> = emptyList(),
     showTime: Boolean = false,
     showDate: Boolean = true,
     dayGrouped: Boolean = false,
@@ -58,26 +62,24 @@ fun TransactionTile(
     onTagTap: ((String) -> Unit)? = null,
 ) {
     val palette = rememberLedgerPalette()
-    val isVoided = transaction.isVoided
     val isCredit = transaction.isCredit
+    val hasTags = tags.isNotEmpty()
+    val totalTaggedPaise = if (hasTags) tags.sumOf { it.amountPaise } else 0
+    val txAbsPaise = abs(transaction.amountPaise)
+    val isPartiallyTagged = hasTags && totalTaggedPaise < txAbsPaise
 
-    val accentColor = when {
-        isVoided -> palette.muted
-        isCredit -> palette.green
-        else -> palette.amber
+    val accentColor = if (isCredit) palette.green else palette.amber
+    val tileBgColor = if (isCredit) palette.greenSoft else palette.amberSoft
+    val rowBgColor = when {
+        hasTags && isCredit -> palette.greenSoft.copy(alpha = 0.28f)
+        hasTags -> palette.amberSoft.copy(alpha = 0.28f)
+        else -> Color.Transparent
     }
-    val tileBgColor = when {
-        isVoided -> palette.shareTrack
-        isCredit -> palette.greenSoft
-        else -> palette.amberSoft
-    }
-    val displayPaise = if (isVoided) 0 else transaction.signedAmountPaise
     val effectiveTap = onTap ?: onLongPress
-    val effectiveLongPress = if (isVoided) null else onLongPress
 
-    val interactionModifier = if (effectiveTap != null || effectiveLongPress != null) {
+    val interactionModifier = if (effectiveTap != null || onLongPress != null) {
         Modifier.combinedClickable(
-            onLongClick = { effectiveLongPress?.invoke() },
+            onLongClick = { onLongPress?.invoke() },
             onClick = { effectiveTap?.invoke() },
         )
     } else {
@@ -97,119 +99,134 @@ fun TransactionTile(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(interactionModifier)
-            .defaultMinSize(minHeight = 64.dp)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .height(IntrinsicSize.Min)
+            .background(rowBgColor)
+            .then(interactionModifier),
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(tileBgColor),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (isCredit) AppIcons.ArrowDownLeft else AppIcons.ArrowUpRight,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = accentColor,
+        // Subtle 3dp vertical accent strip to clearly highlight tagged entries
+        if (hasTags) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(accentColor),
             )
         }
 
-        Column(modifier = Modifier.weight(1f)) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 64.dp)
+                .padding(
+                    start = if (hasTags) 13.dp else 16.dp,
+                    end = 16.dp,
+                    top = 13.dp,
+                    bottom = 13.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tileBgColor),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = titleText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textDecoration = if (isVoided && studentName == null) TextDecoration.LineThrough else null,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = HankenGrotesk,
-                        color = if (isVoided) palette.muted else palette.ink,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                Icon(
+                    imageVector = if (isCredit) AppIcons.ArrowDownLeft else AppIcons.ArrowUpRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = accentColor,
                 )
-                if (isVoided) {
-                    TileTag(
-                        label = "Voided",
-                        color = palette.muted,
-                        bgColor = palette.shareTrack,
-                    )
-                }
-                if (!isVoided &&
-                    transaction.type == TransactionType.RECEIVED &&
-                    transaction.paymentMode != null
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val mode = transaction.paymentMode!!
-                    TileTag(
-                        label = mode.label,
-                        color = if (mode == PaymentMode.ONLINE) palette.green else palette.ink,
-                        bgColor = if (mode == PaymentMode.ONLINE) palette.greenSoft else palette.shareTrack,
+                    Text(
+                        text = titleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = HankenGrotesk,
+                            color = palette.ink,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
                     )
-                }
-                val tag = transaction.tag
-                if (!isVoided && !tag.isNullOrBlank()) {
-                    val tagInteraction = remember { MutableInteractionSource() }
-                    TileTag(
-                        label = "#$tag",
-                        color = palette.ink,
-                        bgColor = palette.shareTrack,
-                        modifier = if (onTagTap != null) {
-                            Modifier.combinedClickable(
-                                interactionSource = tagInteraction,
-                                indication = null,
-                                onClick = { onTagTap(tag) },
-                            )
+                    if (transaction.type == TransactionType.RECEIVED &&
+                        transaction.paymentMode != null
+                    ) {
+                        val mode = transaction.paymentMode!!
+                        TileTag(
+                            label = mode.label,
+                            color = if (mode == PaymentMode.ONLINE) palette.green else palette.ink,
+                            bgColor = if (mode == PaymentMode.ONLINE) palette.greenSoft else palette.shareTrack,
+                        )
+                    }
+                    tags.forEach { tagView ->
+                        val amountText = if (tagView.amountPaise < txAbsPaise || tags.size > 1) {
+                            "#${tagView.tagName} · ${AppCurrency.formatPaiseUnsigned(tagView.amountPaise)}"
                         } else {
-                            Modifier
-                        },
+                            "#${tagView.tagName}"
+                        }
+                        TileTag(
+                            label = amountText,
+                            color = accentColor,
+                            bgColor = tileBgColor,
+                            borderColor = accentColor.copy(alpha = 0.28f),
+                            modifier = if (onTagTap != null) {
+                                Modifier.clickable { onTagTap(tagView.tagId) }
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+                }
+
+                val subtitleParts = buildList {
+                    if (studentName != null) add(transaction.type.label)
+                    if (note != null) add(note)
+                    if (isPartiallyTagged) {
+                        add("${AppCurrency.formatPaiseUnsigned(txAbsPaise - totalTaggedPaise)} untagged")
+                    }
+                    if (timeLabel != null) add(timeLabel)
+                }
+                if (subtitleParts.isNotEmpty() || (inlineNote && note != null)) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitleParts.joinToString(" · "),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = HankenGrotesk,
+                            color = palette.muted,
+                            fontSize = 12.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
                     )
                 }
             }
 
-            val subtitleParts = buildList {
-                if (studentName != null) add(transaction.type.label)
-                if (note != null) add(note)
-                if (timeLabel != null) add(timeLabel)
-            }
-            if (subtitleParts.isNotEmpty() || (inlineNote && note != null)) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitleParts.joinToString(" · "),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = HankenGrotesk,
-                        color = palette.muted,
-                        fontSize = 12.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-            }
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Text(
+                text = AppCurrency.formatPaise(transaction.signedAmountPaise),
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = HankenGrotesk,
+                    color = accentColor,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
         }
-
-        Spacer(modifier = Modifier.width(4.dp))
-
-        Text(
-            text = AppCurrency.formatPaise(displayPaise),
-            maxLines = 1,
-            softWrap = false,
-            textDecoration = if (isVoided) TextDecoration.LineThrough else null,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = HankenGrotesk,
-                color = if (isVoided) palette.muted else accentColor,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-            ),
-        )
     }
 }
 
@@ -219,11 +236,16 @@ private fun TileTag(
     color: Color,
     bgColor: Color,
     modifier: Modifier = Modifier,
+    borderColor: Color? = null,
 ) {
+    val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(bgColor)
+            .then(
+                if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier,
+            )
             .padding(horizontal = 7.dp, vertical = 1.5.dp),
     ) {
         Text(
@@ -233,7 +255,8 @@ private fun TileTag(
                 fontFamily = HankenGrotesk,
                 color = color,
                 fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
             ),
         )
     }
@@ -241,40 +264,20 @@ private fun TileTag(
 
 @Preview(showBackground = true)
 @Composable
-private fun TransactionTileReceivedPreview() {
+private fun TransactionTileTaggedPreview() {
     DNledgerTheme {
         TransactionTile(
             transaction = Transaction(
                 id = "t1",
                 studentId = "s1",
                 type = TransactionType.RECEIVED,
-                amountPaise = 100000,
+                amountPaise = 50000,
                 source = "online",
                 date = Instant.now(),
                 createdAt = Instant.now(),
-                isVoided = false,
-                tag = "Classfund",
             ),
-            showTime = true,
-            dayGrouped = true,
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun TransactionTileGivenPreview() {
-    DNledgerTheme {
-        TransactionTile(
-            transaction = Transaction(
-                id = "t2",
-                studentId = "s1",
-                type = TransactionType.GIVEN,
-                amountPaise = 38000,
-                note = "Magz etc",
-                date = Instant.now(),
-                createdAt = Instant.now(),
-                isVoided = false,
+            tags = listOf(
+                TransactionTagView("a1", "tg1", "Tour", "t1", "s1", 20000),
             ),
             showTime = true,
             dayGrouped = true,

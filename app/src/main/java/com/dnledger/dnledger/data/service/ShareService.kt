@@ -9,12 +9,15 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.dnledger.dnledger.data.repository.PersonalRepository
 import com.dnledger.dnledger.data.repository.StudentRepository
+import com.dnledger.dnledger.data.repository.TagRepository
 import com.dnledger.dnledger.data.repository.TransactionRepository
 import com.dnledger.dnledger.domain.model.PaiseBalance
 import com.dnledger.dnledger.domain.model.PersonalDirection
 import com.dnledger.dnledger.domain.model.PersonalItem
 import com.dnledger.dnledger.domain.model.PersonalRepayment
 import com.dnledger.dnledger.domain.model.Student
+import com.dnledger.dnledger.domain.model.Tag
+import com.dnledger.dnledger.domain.model.TagAllocation
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.util.AppCurrency
 import com.dnledger.dnledger.domain.util.AppDate
@@ -130,6 +133,8 @@ object ShareService {
         transactions: List<Transaction>,
         personalItems: List<PersonalItem>? = null,
         repayments: List<PersonalRepayment>? = null,
+        tags: List<Tag>? = null,
+        tagAllocations: List<TagAllocation>? = null,
     ): String {
         val sb = StringBuilder("students\nid,name,nickname,className,rollNumber,phone,parentContact,notes,status,createdAt,updatedAt\n")
         for (s in students) {
@@ -200,6 +205,32 @@ object ShareService {
                 }
             }
         }
+        if (tags != null) {
+            sb.append("\ntags\nid,name,createdAt,updatedAt\n")
+            for (tg in tags) {
+                val row = listOf(
+                    tg.id,
+                    tg.name,
+                    AppDate.toDartIso8601(tg.createdAt),
+                    AppDate.toDartIso8601(tg.updatedAt),
+                )
+                sb.append(row.joinToString(",") { csvField(it) }).append('\n')
+            }
+        }
+        if (tagAllocations != null) {
+            sb.append("\ntag_allocations\nid,tagId,transactionId,studentId,amountPaise,updatedAt\n")
+            for (a in tagAllocations) {
+                val row = listOf(
+                    a.id,
+                    a.tagId,
+                    a.transactionId,
+                    a.studentId,
+                    a.amountPaise.toString(),
+                    AppDate.toDartIso8601(a.updatedAt),
+                )
+                sb.append(row.joinToString(",") { csvField(it) }).append('\n')
+            }
+        }
         return sb.toString()
     }
 
@@ -208,11 +239,19 @@ object ShareService {
         transactions: List<Transaction>,
         personalItems: List<PersonalItem>? = null,
         repayments: List<PersonalRepayment>? = null,
+        tags: List<Tag>? = null,
+        tagAllocations: List<TagAllocation>? = null,
     ): JsonExport {
         val root = JSONObject()
         root.put("exportedAt", AppDate.dartLocalNow())
         root.put("students", studentsJson(students.map { it.toMap() }))
         root.put("transactions", studentsJson(transactions.map { it.toMap() }))
+        if (tags != null) {
+            root.put("tags", studentsJson(tags.map { it.toMap() }))
+        }
+        if (tagAllocations != null) {
+            root.put("tagAllocations", studentsJson(tagAllocations.map { it.toMap() }))
+        }
         val isPersonalIncluded = if (personalItems != null) {
             root.put("personalItems", studentsJson(personalItems.map { it.toMap() }))
             root.put("personalRepayments", studentsJson((repayments ?: emptyList()).map { it.toMap() }))
@@ -243,12 +282,15 @@ object ShareService {
         studentRepo: StudentRepository,
         transactionRepo: TransactionRepository,
         personalRepo: PersonalRepository? = null,
+        tagRepo: TagRepository? = null,
     ): Boolean {
-        val students = studentRepo.getAll(includeArchived = true)
+        val students = studentRepo.getAll()
         val transactions = transactionRepo.getAll()
         val personalItems = personalRepo?.getAll(includeArchived = true)
         val repayments = personalRepo?.getAllRepayments()
-        val csv = buildCsv(students, transactions, personalItems, repayments)
+        val tags = tagRepo?.getAllTags()
+        val allocations = tagRepo?.getAllAllocations()
+        val csv = buildCsv(students, transactions, personalItems, repayments, tags, allocations)
         return shareTextFile(context, "dnledger-export-${exportDateStamp()}.csv", csv, "text/csv")
     }
 
@@ -257,12 +299,15 @@ object ShareService {
         studentRepo: StudentRepository,
         transactionRepo: TransactionRepository,
         personalRepo: PersonalRepository? = null,
+        tagRepo: TagRepository? = null,
     ): Boolean {
-        val students = studentRepo.getAll(includeArchived = true)
+        val students = studentRepo.getAll()
         val transactions = transactionRepo.getAll()
         val personalItems = personalRepo?.getAll(includeArchived = true)
         val repayments = personalRepo?.getAllRepayments()
-        val export = buildJsonPayload(students, transactions, personalItems, repayments)
+        val tags = tagRepo?.getAllTags()
+        val allocations = tagRepo?.getAllAllocations()
+        val export = buildJsonPayload(students, transactions, personalItems, repayments, tags, allocations)
         return shareTextFile(context, "dnledger-export-${exportDateStamp()}.json", export.payload, "application/json")
     }
 

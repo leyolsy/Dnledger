@@ -3,13 +3,19 @@ package com.dnledger.dnledger.ui.features.ledger
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dnledger.dnledger.data.repository.StudentRepository
+import com.dnledger.dnledger.data.repository.TagRepository
 import com.dnledger.dnledger.data.repository.TransactionRepository
 import com.dnledger.dnledger.domain.model.InsufficientBalanceException
 import com.dnledger.dnledger.domain.model.PaiseBalance
 import com.dnledger.dnledger.domain.model.Student
+import com.dnledger.dnledger.domain.model.Tag
+import com.dnledger.dnledger.domain.model.TagAllocation
+import com.dnledger.dnledger.domain.model.TagMemberRow
+import com.dnledger.dnledger.domain.model.TagMergeResult
 import com.dnledger.dnledger.domain.model.TagSummary
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionCategory
+import com.dnledger.dnledger.domain.model.TransactionTagView
 import com.dnledger.dnledger.domain.model.TransactionType
 import com.dnledger.dnledger.ui.feedback.UiEffect
 import java.time.Instant
@@ -40,6 +46,7 @@ data class StudentsUiState(
 class StudentsViewModel(
     private val studentRepo: StudentRepository,
     private val transactionRepo: TransactionRepository,
+    private val tagRepo: TagRepository,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(StudentsUiState(isLoading = true))
@@ -104,11 +111,59 @@ class StudentsViewModel(
     suspend fun getBalance(studentId: String): PaiseBalance =
         transactionRepo.getBalance(studentId)
 
-    suspend fun getDistinctTags(): List<String> = transactionRepo.getDistinctTags()
+    suspend fun countTransactionsForStudent(studentId: String): Int =
+        transactionRepo.countByStudent(studentId)
 
-    suspend fun getTagSummaries(): List<TagSummary> = transactionRepo.getTagSummaries()
+    // --- Tag APIs ---
 
-    suspend fun getTransactionsByTag(tag: String): List<Transaction> = transactionRepo.getByTag(tag)
+    fun observeAllTags(): Flow<List<Tag>> = tagRepo.observeAllTags()
+
+    suspend fun getAllTags(): List<Tag> = tagRepo.getAllTags()
+
+    fun observeTagSummaries(): Flow<List<TagSummary>> = tagRepo.observeTagSummaries()
+
+    fun observeTagMembers(tagId: String): Flow<List<TagMemberRow>> = tagRepo.observeTagMembers(tagId)
+
+    fun observeTagViewsForStudent(studentId: String): Flow<List<TransactionTagView>> =
+        tagRepo.observeTagViewsForStudent(studentId)
+
+    suspend fun getTagViewsForStudent(studentId: String): List<TransactionTagView> =
+        tagRepo.getTagViewsForStudent(studentId)
+
+    suspend fun findAllocationForStudentAndTagName(studentId: String, tagName: String): TagAllocation? =
+        tagRepo.findAllocationForStudentAndTagName(studentId, tagName)
+
+    suspend fun countTagAllocationsForStudent(studentId: String): Int =
+        tagRepo.countAllocationsForStudent(studentId)
+
+    suspend fun countTagAllocationsForTransaction(transactionId: String): Int =
+        tagRepo.countAllocationsForTransaction(transactionId)
+
+    suspend fun assignOrUpdateTag(
+        transaction: Transaction,
+        tagName: String,
+        amountPaise: Int,
+    ): TagAllocation = tagRepo.assignOrUpdateTag(transaction, tagName, amountPaise)
+
+    suspend fun updateTagAllocationAmount(
+        allocationId: String,
+        newAmountPaise: Int,
+    ) {
+        tagRepo.updateAllocationAmount(allocationId, newAmountPaise)
+    }
+
+    suspend fun removeTagAllocation(allocationId: String) {
+        tagRepo.removeAllocation(allocationId)
+    }
+
+    suspend fun renameOrMergeTag(tagId: String, newName: String): TagMergeResult =
+        tagRepo.renameOrMergeTag(tagId, newName)
+
+    suspend fun deleteTag(tagId: String) {
+        tagRepo.deleteTag(tagId)
+    }
+
+    // --- Student CRUD ---
 
     suspend fun addStudent(
         name: String,
@@ -128,17 +183,11 @@ class StudentsViewModel(
         notes = notes,
     )
 
-    suspend fun archiveStudent(id: String) {
-        studentRepo.archive(id)
-    }
-
-    suspend fun restoreStudent(id: String) {
-        studentRepo.restore(id)
-    }
-
     suspend fun deleteStudent(id: String) {
         studentRepo.delete(id)
     }
+
+    // --- Transaction CRUD ---
 
     suspend fun addTransaction(
         studentId: String,
@@ -149,7 +198,8 @@ class StudentsViewModel(
         reference: String? = null,
         date: Instant? = null,
         category: TransactionCategory = TransactionCategory.STUDENT,
-        tag: String? = null,
+        tagName: String? = null,
+        tagAmountPaise: Int? = null,
     ): Transaction {
         if (type == TransactionType.GIVEN || type == TransactionType.RETURNED_TO_STUDENT) {
             val currentBalance = transactionRepo.getBalance(studentId)
@@ -158,7 +208,7 @@ class StudentsViewModel(
                 throw InsufficientBalanceException(studentId, currentBalance.paise)
             }
         }
-        return transactionRepo.create(
+        val created = transactionRepo.create(
             studentId = studentId,
             type = type,
             amountPaise = amountPaise,
@@ -167,16 +217,18 @@ class StudentsViewModel(
             reference = reference,
             date = date,
             category = category,
-            tag = tag,
         )
+        val cleanTag = TagRepository.cleanTagName(tagName)
+        if (cleanTag != null) {
+            val allocPaise = (tagAmountPaise ?: kotlin.math.abs(created.amountPaise))
+                .coerceIn(1, kotlin.math.abs(created.amountPaise))
+            tagRepo.assignOrUpdateTag(created, cleanTag, allocPaise)
+        }
+        return created
     }
 
-    suspend fun voidTransaction(id: String) {
-        transactionRepo.voidTransaction(id)
-    }
-
-    suspend fun unvoidTransaction(id: String) {
-        transactionRepo.unvoidTransaction(id)
+    suspend fun deleteTransaction(id: String) {
+        transactionRepo.deleteTransaction(id)
     }
 
     suspend fun addCorrection(original: Transaction): Transaction =

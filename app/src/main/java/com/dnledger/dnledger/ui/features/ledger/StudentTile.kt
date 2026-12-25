@@ -296,15 +296,13 @@ fun StudentSwipeTile(
     student: Student,
     balance: PaiseBalance,
     confirmSwipe: suspend () -> Boolean,
-    onSwiped: (hasBalance: Boolean) -> Unit,
+    onSwiped: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(18.dp),
     content: @Composable () -> Unit,
 ) {
     val spacing = MaterialTheme.spacing
     val palette = rememberLedgerPalette()
-    val hasBalance = balance.paise != 0
-    val currentHasBalance by rememberUpdatedState(hasBalance)
     val currentConfirmSwipe by rememberUpdatedState(confirmSwipe)
     val currentOnSwiped by rememberUpdatedState(onSwiped)
     val scope = rememberCoroutineScope()
@@ -314,7 +312,7 @@ fun StudentSwipeTile(
             if (value == SwipeToDismissBoxValue.EndToStart) {
                 scope.launch {
                     if (currentConfirmSwipe()) {
-                        currentOnSwiped(currentHasBalance)
+                        currentOnSwiped()
                     }
                 }
             }
@@ -334,11 +332,11 @@ fun StudentSwipeTile(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(if (hasBalance) palette.amber else palette.danger),
+                        .background(palette.danger),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     Icon(
-                        imageVector = if (hasBalance) AppIcons.Archive else AppIcons.Trash2,
+                        imageVector = AppIcons.Trash2,
                         contentDescription = null,
                         modifier = Modifier.padding(end = spacing.lg),
                         tint = Color.White,

@@ -2,7 +2,6 @@ package com.dnledger.dnledger.data.repository
 
 import com.dnledger.dnledger.data.local.TransactionDao
 import com.dnledger.dnledger.domain.model.PaiseBalance
-import com.dnledger.dnledger.domain.model.TagSummary
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionCategory
 import com.dnledger.dnledger.domain.model.TransactionType
@@ -24,7 +23,6 @@ class TransactionRepository(
         reference: String? = null,
         date: Instant? = null,
         category: TransactionCategory = TransactionCategory.STUDENT,
-        tag: String? = null,
     ): Transaction {
         require(amountPaise != 0) { "Amount can't be zero." }
         if (type != TransactionType.ADJUSTMENT) {
@@ -42,11 +40,14 @@ class TransactionRepository(
             date = date ?: now,
             createdAt = now,
             category = category,
-            tag = cleanTag(tag),
+            isVoided = false,
+            tag = null,
         )
         dao.insert(tx)
         return tx
     }
+
+    suspend fun getById(id: String): Transaction? = dao.getById(id)
 
     suspend fun getByStudent(studentId: String): List<Transaction> = dao.getByStudent(studentId)
 
@@ -56,13 +57,11 @@ class TransactionRepository(
 
     suspend fun getRecent(limit: Int = 10): List<Transaction> = dao.getRecent(limit)
 
-    suspend fun voidTransaction(id: String) {
-        dao.voidTransaction(id)
+    suspend fun deleteTransaction(id: String) {
+        dao.deleteTransaction(id)
     }
 
-    suspend fun unvoidTransaction(id: String) {
-        dao.unvoidTransaction(id)
-    }
+    suspend fun countByStudent(studentId: String): Int = dao.countByStudent(studentId)
 
     suspend fun getBalance(studentId: String): PaiseBalance = dao.getBalance(studentId)
 
@@ -76,12 +75,6 @@ class TransactionRepository(
     fun observeRecent(limit: Int = 10): Flow<List<Transaction>> = dao.observeRecent(limit)
 
     fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()
-
-    suspend fun getDistinctTags(): List<String> = dao.getDistinctTags()
-
-    suspend fun getByTag(tag: String): List<Transaction> = dao.getByTag(tag)
-
-    suspend fun getTagSummaries(): List<TagSummary> = dao.getTagSummaries()
 
     suspend fun addCorrection(original: Transaction): Transaction {
         val now = clock()
@@ -99,15 +92,10 @@ class TransactionRepository(
             date = now,
             createdAt = now,
             category = original.category,
-            tag = original.tag,
+            isVoided = false,
+            tag = null,
         )
         dao.insert(correction)
         return correction
-    }
-
-    private fun cleanTag(tag: String?): String? {
-        val trimmed = tag?.trim().orEmpty()
-        if (trimmed.isEmpty()) return null
-        return trimmed.replace(Regex("^#+"), "").trim().takeIf { it.isNotEmpty() }
     }
 }

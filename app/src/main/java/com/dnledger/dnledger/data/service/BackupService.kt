@@ -6,7 +6,10 @@ import com.dnledger.dnledger.data.local.toEntity
 import com.dnledger.dnledger.domain.model.PersonalItem
 import com.dnledger.dnledger.domain.model.PersonalRepayment
 import com.dnledger.dnledger.domain.model.Student
+import com.dnledger.dnledger.domain.model.Tag
+import com.dnledger.dnledger.domain.model.TagAllocation
 import com.dnledger.dnledger.domain.model.Transaction
+import com.dnledger.dnledger.domain.model.TransactionCategory
 import com.dnledger.dnledger.domain.model.TransactionType
 import com.dnledger.dnledger.domain.util.AppDate
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +17,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.time.Instant
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.abs
 
 class FormatException(
     message: String,
@@ -25,10 +32,10 @@ data class BackupPreview(
     val transactions: List<Transaction>,
     val personalItems: List<PersonalItem> = emptyList(),
     val repayments: List<PersonalRepayment> = emptyList(),
-) {
-    val voidedCount: Int
-        get() = transactions.count { it.isVoided }
-}
+    val tags: List<Tag> = emptyList(),
+    val tagAllocations: List<TagAllocation> = emptyList(),
+    val skippedVoidedCount: Int = 0,
+)
 
 object BackupService {
     private val TIMESTAMP_KEYS = setOf("createdAt", "updatedAt", "date", "dueDate", "timestamp")
@@ -53,7 +60,7 @@ object BackupService {
         }
         val studentIds = students.map { it.id }.toSet()
 
-        val transactions = try {
+        val allTransactions = try {
             mapsOf(transactionsArr).map { Transaction.fromMap(it) }.also { list ->
                 for (tx in list) {
                     if (!studentIds.contains(tx.studentId)) {
@@ -69,6 +76,11 @@ object BackupService {
         } catch (e: Exception) {
             throw FormatException("Invalid transaction in backup: ${e.message}", e)
         }
+
+        // Skip legacy voided rows so canceled entries never resurrect into active balances.
+        val skippedVoidedCount = allTransactions.count { it.isVoided }
+        val transactions = allTransactions.filterNot { it.isVoided }.map { it.copy(isVoided = false) }
+        val txIds = transactions.map { it.id }.toSet()
 
         val personalItemsArr = root.optJSONArray("personalItems")
         val personalItems = if (personalItemsArr != null) {
@@ -99,11 +111,87 @@ object BackupService {
             }
         }
 
+        val tagsArr = root.optJSONArray("tags")
+        val allocationsArr = root.optJSONArray("tagAllocations")
+        val tags: List<Tag>
+        val tagAllocations: List<TagAllocation>
+
+        if (tagsArr != null || allocationsArr != null) {
+            val parsedTags = if (tagsArr != null) {
+                try {
+                    mapsOf(tagsArr).map { Tag.fromMap(it) }.filter { it.name.isNotEmpty() }
+                } catch (e: Exception) {
+                    throw FormatException("Invalid tag in backup: ${e.message}", e)
+                }
+            } else {
+                emptyList()
+            }
+            val validTagIds = parsedTags.map { it.id }.toSet()
+            val parsedAllocs = if (allocationsArr != null) {
+                try {
+                    mapsOf(allocationsArr).map { TagAllocation.fromMap(it) }
+                } catch (e: Exception) {
+                    throw FormatException("Invalid tag allocation in backup: ${e.message}", e)
+                }
+            } else {
+                emptyList()
+            }
+            val seenPairs = mutableSetOf<Pair<String, String>>()
+            val filteredAllocs = parsedAllocs.filter { alloc ->
+                alloc.amountPaise > 0 &&
+                    validTagIds.contains(alloc.tagId) &&
+                    txIds.contains(alloc.transactionId) &&
+                    studentIds.contains(alloc.studentId) &&
+                    seenPairs.add(alloc.tagId to alloc.studentId)
+            }
+            tags = parsedTags
+            tagAllocations = filteredAllocs
+        } else {
+            // Convert legacy inline transactions.tag strings into normalized tags & allocations.
+            val tagsByLower = linkedMapOf<String, Tag>()
+            val allocs = mutableListOf<TagAllocation>()
+            val seenPairs = mutableSetOf<Pair<String, String>>()
+            for (tx in transactions.sortedByDescending { it.date }) {
+                if (tx.category != TransactionCategory.STUDENT) continue
+                val cleanName = tx.tag?.trim()?.replace(Regex("^#+"), "")?.trim().orEmpty()
+                if (cleanName.isEmpty()) continue
+                val key = cleanName.lowercase(Locale.ROOT)
+                val tag = tagsByLower.getOrPut(key) {
+                    Tag(
+                        id = UUID.randomUUID().toString(),
+                        name = cleanName,
+                        createdAt = tx.date,
+                        updatedAt = tx.date,
+                    )
+                }
+                if (seenPairs.add(tag.id to tx.studentId)) {
+                    val absAmt = abs(tx.amountPaise)
+                    if (absAmt > 0) {
+                        allocs.add(
+                            TagAllocation(
+                                id = UUID.randomUUID().toString(),
+                                tagId = tag.id,
+                                transactionId = tx.id,
+                                studentId = tx.studentId,
+                                amountPaise = absAmt,
+                                updatedAt = Instant.now(),
+                            ),
+                        )
+                    }
+                }
+            }
+            tags = tagsByLower.values.toList()
+            tagAllocations = allocs
+        }
+
         return BackupPreview(
             students = students,
-            transactions = transactions,
+            transactions = transactions.map { it.copy(tag = null) },
             personalItems = personalItems,
             repayments = repayments,
+            tags = tags,
+            tagAllocations = tagAllocations,
+            skippedVoidedCount = skippedVoidedCount,
         )
     }
 
@@ -146,7 +234,10 @@ object BackupService {
                 val studentDao = database.studentDao()
                 val transactionDao = database.transactionDao()
                 val personalDao = database.personalDao()
+                val tagDao = database.tagDao()
 
+                tagDao.deleteAllAllocations()
+                tagDao.deleteAllTags()
                 personalDao.deleteAllRepayments()
                 personalDao.deleteAllItems()
                 transactionDao.deleteAll()
@@ -154,6 +245,8 @@ object BackupService {
 
                 backup.students.forEach { studentDao.insert(it) }
                 backup.transactions.forEach { transactionDao.insert(it) }
+                backup.tags.forEach { tagDao.insertTag(it.toEntity()) }
+                backup.tagAllocations.forEach { tagDao.insertAllocation(it.toEntity()) }
                 backup.personalItems.forEach { personalDao.insert(it) }
                 backup.repayments.forEach { personalDao.insertRepaymentEntity(it.toEntity()) }
             }

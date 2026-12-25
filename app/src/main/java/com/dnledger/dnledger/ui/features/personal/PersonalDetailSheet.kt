@@ -56,7 +56,7 @@ fun PersonalDetailSheetHost(
     item: PersonalItem,
     remainingPaise: Int,
     onRepay: suspend (amountPaise: Int, note: String?) -> PersonalRepayment,
-    onArchive: suspend () -> Unit,
+    onDelete: suspend () -> Unit,
     onRepaymentSaved: (repaymentId: String, amountPaise: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -71,7 +71,7 @@ fun PersonalDetailSheetHost(
             item = item,
             remainingPaise = remainingPaise,
             onRepay = onRepay,
-            onArchive = onArchive,
+            onDelete = onDelete,
             onShare = { message -> ShareService.shareText(context, message) },
             onRepaymentSaved = onRepaymentSaved,
             onDismiss = onDismiss,
@@ -84,7 +84,7 @@ fun PersonalDetailContent(
     item: PersonalItem,
     remainingPaise: Int,
     onRepay: suspend (amountPaise: Int, note: String?) -> PersonalRepayment,
-    onArchive: suspend () -> Unit,
+    onDelete: suspend () -> Unit,
     onShare: (String) -> Unit,
     onRepaymentSaved: (repaymentId: String, amountPaise: Int) -> Unit,
     onDismiss: () -> Unit,
@@ -155,16 +155,18 @@ fun PersonalDetailContent(
         }
     }
 
-    fun archive() {
+    fun deleteItem() {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         scope.launch {
             val confirmed = confirm.show(
-                title = context.getString(R.string.personal_archive_title),
-                message = context.getString(R.string.personal_archive_message, item.personName),
-                confirmLabel = context.getString(R.string.action_archive),
+                title = "Delete IOU?",
+                message = "Permanently delete the IOU for ${item.personName} and all its repayments?",
+                confirmLabel = context.getString(R.string.action_delete),
+                isDestructive = true,
+                detailLabel = "${item.personName} · Remaining ${AppCurrency.formatPaiseUnsigned(remainingPaise)}",
             )
             if (confirmed) {
-                onArchive()
+                onDelete()
                 onDismiss()
             }
         }
@@ -225,11 +227,12 @@ fun PersonalDetailContent(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            IconButton(onClick = ::archive) {
+            IconButton(onClick = ::deleteItem) {
                 Icon(
-                    imageVector = AppIcons.Archive,
-                    contentDescription = stringResource(R.string.personal_archive_title),
+                    imageVector = AppIcons.Trash2,
+                    contentDescription = "Delete IOU",
                     modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.error,
                 )
             }
         }

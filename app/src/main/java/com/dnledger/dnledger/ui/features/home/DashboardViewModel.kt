@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dnledger.dnledger.data.repository.PersonalRepository
 import com.dnledger.dnledger.data.repository.StudentRepository
+import com.dnledger.dnledger.data.repository.TagRepository
 import com.dnledger.dnledger.data.repository.TransactionRepository
 import com.dnledger.dnledger.domain.model.PaiseBalance
 import com.dnledger.dnledger.domain.model.PersonalDirection
@@ -14,6 +15,7 @@ import com.dnledger.dnledger.domain.model.StudentReportItem
 import com.dnledger.dnledger.domain.model.SummaryReportData
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionReportItem
+import com.dnledger.dnledger.domain.model.TransactionTagView
 import java.time.Instant
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Job
@@ -33,6 +35,7 @@ data class PersonalReminderItem(
 
 data class DashboardUiState(
     val recentTransactions: List<Transaction> = emptyList(),
+    val tagsByTransaction: Map<String, List<TransactionTagView>> = emptyMap(),
     val topStudents: List<Student> = emptyList(),
     val studentBalances: Map<String, PaiseBalance> = emptyMap(),
     val topPersonalReminders: List<PersonalReminderItem> = emptyList(),
@@ -51,6 +54,7 @@ class DashboardViewModel(
     private val transactionRepo: TransactionRepository,
     private val studentRepo: StudentRepository,
     private val personalRepo: PersonalRepository,
+    private val tagRepo: TagRepository,
     private val prefs: SharedPreferences,
 ) : ViewModel() {
 
@@ -72,13 +76,18 @@ class DashboardViewModel(
         val job = viewModelScope.launch {
             try {
                 combine(
-                    transactionRepo.observeRecent(RECENT_LIMIT),
-                    studentRepo.observeAll(),
-                    transactionRepo.observeBalances(),
-                    personalRepo.observeSummary(),
-                    personalCashOnHand,
-                ) { recent, students, balances, personal, cash ->
-                    buildDashboard(recent, students, balances, personal, cash)
+                    combine(
+                        transactionRepo.observeRecent(RECENT_LIMIT),
+                        studentRepo.observeAll(),
+                        transactionRepo.observeBalances(),
+                    ) { recent, students, balances -> Triple(recent, students, balances) },
+                    combine(
+                        personalRepo.observeSummary(),
+                        personalCashOnHand,
+                        tagRepo.observeAllTagViews(),
+                    ) { personal, cash, tagViews -> Triple(personal, cash, tagViews) },
+                ) { (recent, students, balances), (personal, cash, tagViews) ->
+                    buildDashboard(recent, students, balances, personal, cash, tagViews)
                 }.collect { next ->
                     mutableState.value = next
                 }
@@ -93,7 +102,7 @@ class DashboardViewModel(
     }
 
     suspend fun getSummaryReportData(): SummaryReportData {
-        val students = studentRepo.getAll(includeArchived = true)
+        val students = studentRepo.getAll()
         val balances = transactionRepo.getAllBalances()
         val transactions = transactionRepo.getAll()
 
@@ -129,24 +138,12 @@ class DashboardViewModel(
             }
 
         val current = uiState.value
-        val freshCustodyTotal = PaiseBalance(balances.values.sumOf { it.paise })
-        var freshOwesMe = 0
-        var freshIOwe = 0
-        for (reportItem in personalItems) {
-            if (reportItem.remainingPaise > 0) {
-                if (reportItem.item.direction == PersonalDirection.OWES_ME) {
-                    freshOwesMe += reportItem.remainingPaise
-                } else {
-                    freshIOwe += reportItem.remainingPaise
-                }
-            }
-        }
         return SummaryReportData(
             generatedAt = Instant.now(),
-            custodyTotal = freshCustodyTotal,
+            custodyTotal = current.custodyTotal,
             personalCashOnHand = current.personalCashOnHand,
-            owesMeTotal = freshOwesMe,
-            iOweTotal = freshIOwe,
+            owesMeTotal = current.owesMeTotal,
+            iOweTotal = current.iOweTotal,
             students = studentItems,
             personalItems = personalItems,
             recentTransactions = transactionItems,
@@ -164,6 +161,7 @@ class DashboardViewModel(
         balances: Map<String, PaiseBalance>,
         personal: PersonalRepository.PersonalSummary,
         cash: Int,
+        tagViews: List<TransactionTagView>,
     ): DashboardUiState {
         val custodyTotal = PaiseBalance(balances.values.sumOf { it.paise })
         val topStudents = students
@@ -201,6 +199,7 @@ class DashboardViewModel(
 
         return DashboardUiState(
             recentTransactions = recent,
+            tagsByTransaction = tagViews.groupBy { it.transactionId },
             topStudents = topStudents,
             studentBalances = balances,
             topPersonalReminders = reminders,

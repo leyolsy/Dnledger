@@ -5,7 +5,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.dnledger.dnledger.domain.model.PaiseBalance
-import com.dnledger.dnledger.domain.model.TagSummary
 import com.dnledger.dnledger.domain.model.Transaction
 import kotlinx.coroutines.flow.Flow
 
@@ -13,9 +12,9 @@ private const val BALANCE_EXPR = """
     COALESCE(
       SUM(
         CASE
-          WHEN isVoided = 0 AND type IN ('received', 'returned_to_teacher') THEN amountPaise
-          WHEN isVoided = 0 AND type IN ('given', 'returned_to_student') THEN -amountPaise
-          WHEN isVoided = 0 AND type = 'adjustment' THEN amountPaise
+          WHEN type IN ('received', 'returned_to_teacher') THEN amountPaise
+          WHEN type IN ('given', 'returned_to_student') THEN -amountPaise
+          WHEN type = 'adjustment' THEN amountPaise
           ELSE 0
         END
       ),
@@ -77,27 +76,14 @@ interface TransactionDao {
     @Query("SELECT studentId, $BALANCE_EXPR AS balance FROM transactions WHERE category = 'student' GROUP BY studentId")
     fun observeAllBalances(): Flow<List<StudentBalanceRow>>
 
-    @Query("UPDATE transactions SET isVoided = 1 WHERE id = :id")
-    suspend fun voidTransaction(id: String)
+    @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): Transaction?
 
-    @Query("UPDATE transactions SET isVoided = 0 WHERE id = :id")
-    suspend fun unvoidTransaction(id: String)
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun deleteTransaction(id: String)
 
-    @Query("SELECT tag FROM transactions WHERE tag IS NOT NULL AND TRIM(tag) != '' AND isVoided = 0 GROUP BY tag COLLATE NOCASE ORDER BY MAX(date) DESC")
-    suspend fun getDistinctTags(): List<String>
-
-    @Query("SELECT * FROM transactions WHERE tag = :tag COLLATE NOCASE AND isVoided = 0 ORDER BY date DESC")
-    suspend fun getByTag(tag: String): List<Transaction>
-
-    @Query(
-        "SELECT tag, COUNT(*) AS transactionCount, " +
-            "SUM(CASE WHEN isVoided = 0 AND type IN ('received', 'returned_to_teacher') THEN amountPaise ELSE 0 END) AS totalReceivedPaise, " +
-            "SUM(CASE WHEN isVoided = 0 AND type IN ('given', 'returned_to_student') THEN amountPaise ELSE 0 END) AS totalGivenPaise, " +
-            "$BALANCE_EXPR AS netPaise " +
-            "FROM transactions WHERE tag IS NOT NULL AND TRIM(tag) != '' AND isVoided = 0 " +
-            "GROUP BY tag COLLATE NOCASE ORDER BY netPaise DESC, transactionCount DESC",
-    )
-    suspend fun getTagSummaries(): List<TagSummary>
+    @Query("SELECT COUNT(*) FROM transactions WHERE studentId = :studentId")
+    suspend fun countByStudent(studentId: String): Int
 
     @Query("SELECT COUNT(*) FROM transactions")
     fun observeTotalCount(): Flow<Int>

@@ -79,8 +79,8 @@ class PersonalRepository(
         dao.deleteRepayment(repaymentId, itemId, clock())
     }
 
-    suspend fun archive(id: String) {
-        dao.archive(id)
+    suspend fun delete(id: String) {
+        dao.deleteItem(id)
     }
 
     fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()

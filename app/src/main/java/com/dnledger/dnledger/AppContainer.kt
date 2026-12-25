@@ -11,6 +11,7 @@ import com.dnledger.dnledger.data.local.LegacyDatabaseAdapter
 import com.dnledger.dnledger.data.local.Migrations
 import com.dnledger.dnledger.data.repository.PersonalRepository
 import com.dnledger.dnledger.data.repository.StudentRepository
+import com.dnledger.dnledger.data.repository.TagRepository
 import com.dnledger.dnledger.data.repository.TransactionRepository
 import com.dnledger.dnledger.ui.features.home.DashboardViewModel
 import com.dnledger.dnledger.ui.features.ledger.StudentsViewModel
@@ -28,9 +29,10 @@ class AppContainer(context: Context) {
     val studentRepository: StudentRepository = StudentRepository(database.studentDao())
     val transactionRepository: TransactionRepository = TransactionRepository(database.transactionDao())
     val personalRepository: PersonalRepository = PersonalRepository(database.personalDao())
+    val tagRepository: TagRepository = TagRepository(database, database.tagDao(), database.transactionDao())
 
     val studentsViewModel: StudentsViewModel by lazy {
-        StudentsViewModel(studentRepository, transactionRepository)
+        StudentsViewModel(studentRepository, transactionRepository, tagRepository)
     }
 
     val personalViewModel: PersonalViewModel by lazy {
@@ -42,6 +44,7 @@ class AppContainer(context: Context) {
             transactionRepo = transactionRepository,
             studentRepo = studentRepository,
             personalRepo = personalRepository,
+            tagRepo = tagRepository,
             prefs = prefs,
         )
     }
@@ -53,6 +56,7 @@ class AppContainer(context: Context) {
             studentRepository = studentRepository,
             transactionRepository = transactionRepository,
             personalRepository = personalRepository,
+            tagRepository = tagRepository,
             database = database,
         )
     }
@@ -91,6 +95,7 @@ class AppContainer(context: Context) {
                 Migrations.MIGRATION_2_3,
                 Migrations.MIGRATION_3_4,
                 Migrations.MIGRATION_4_5,
+                Migrations.MIGRATION_5_6,
             )
             .build()
     }

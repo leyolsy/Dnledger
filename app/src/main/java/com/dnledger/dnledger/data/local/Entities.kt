@@ -11,6 +11,8 @@ import com.dnledger.dnledger.domain.model.PersonalRepayment
 import com.dnledger.dnledger.domain.model.PersonalStatus
 import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.model.StudentStatus
+import com.dnledger.dnledger.domain.model.Tag
+import com.dnledger.dnledger.domain.model.TagAllocation
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionCategory
 import com.dnledger.dnledger.domain.model.TransactionType
@@ -99,6 +101,88 @@ data class PersonalRepaymentEntity(
     val timestamp: Instant,
     val note: String?,
     val createdAt: Instant,
+)
+
+@Entity(
+    tableName = "tags",
+    indices = [
+        Index(name = "idx_tags_name", value = ["name"], unique = true),
+    ],
+)
+data class TagEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+)
+
+@Entity(
+    tableName = "tag_allocations",
+    foreignKeys = [
+        ForeignKey(
+            entity = TagEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tagId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = TransactionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["transactionId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = StudentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["studentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(name = "idx_tag_alloc_unique_student", value = ["tagId", "studentId"], unique = true),
+        Index(name = "idx_tag_alloc_tx", value = ["transactionId"]),
+        Index(name = "idx_tag_alloc_student", value = ["studentId"]),
+    ],
+)
+data class TagAllocationEntity(
+    @PrimaryKey val id: String,
+    val tagId: String,
+    val transactionId: String,
+    val studentId: String,
+    val amountPaise: Int,
+    val updatedAt: Instant,
+)
+
+fun TagEntity.toModel(): Tag = Tag(
+    id = id,
+    name = name,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+fun Tag.toEntity(): TagEntity = TagEntity(
+    id = id,
+    name = name,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+fun TagAllocationEntity.toModel(): TagAllocation = TagAllocation(
+    id = id,
+    tagId = tagId,
+    transactionId = transactionId,
+    studentId = studentId,
+    amountPaise = amountPaise,
+    updatedAt = updatedAt,
+)
+
+fun TagAllocation.toEntity(): TagAllocationEntity = TagAllocationEntity(
+    id = id,
+    tagId = tagId,
+    transactionId = transactionId,
+    studentId = studentId,
+    amountPaise = amountPaise,
+    updatedAt = updatedAt,
 )
 
 fun StudentEntity.toModel(): Student = Student(

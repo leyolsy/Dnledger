@@ -108,7 +108,7 @@ class PersonalViewModel(
         repo.deleteRepayment(repaymentId, itemId)
     }
 
-    suspend fun archive(id: String) {
-        repo.archive(id)
+    suspend fun delete(id: String) {
+        repo.delete(id)
     }
 }

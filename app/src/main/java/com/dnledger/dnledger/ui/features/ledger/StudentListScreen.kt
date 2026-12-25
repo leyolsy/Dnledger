@@ -30,11 +30,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -139,46 +138,32 @@ fun StudentListScreen(
         onAddStudent = onAddStudent,
         onConfirmSwipe = { student, balance ->
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            if (balance.paise != 0) {
-                confirm.show(
-                    title = context.getString(R.string.students_archive_title),
-                    message = context.getString(
-                        R.string.students_archive_message,
-                        student.name,
-                        AppCurrency.formatPaiseUnsigned(balance.paise),
-                    ),
-                    confirmLabel = context.getString(R.string.action_archive),
-                )
-            } else {
-                confirm.show(
-                    title = context.getString(R.string.students_delete_title),
-                    message = context.getString(R.string.students_delete_message, student.name),
-                    confirmLabel = context.getString(R.string.action_delete),
-                    isDestructive = true,
-                )
-            }
+            val txCount = runCatching {
+                container.studentsViewModel.countTransactionsForStudent(student.id)
+            }.getOrDefault(0)
+            val tagCount = runCatching {
+                container.studentsViewModel.countTagAllocationsForStudent(student.id)
+            }.getOrDefault(0)
+            val detailParts = buildList {
+                if (balance.paise != 0) add("Balance ${AppCurrency.formatPaise(balance.paise)}")
+                if (txCount > 0) add("$txCount ${if (txCount == 1) "entry" else "entries"}")
+                if (tagCount > 0) add("$tagCount tagged")
+            }.joinToString(" · ").ifEmpty { null }
+            confirm.show(
+                title = context.getString(R.string.students_delete_title),
+                message = "Permanently delete ${student.name}? All their entries and tagged amounts will be removed.",
+                confirmLabel = context.getString(R.string.action_delete),
+                isDestructive = true,
+                detailLabel = detailParts,
+            )
         },
-        onSwiped = { student, hasBalance ->
+        onSwiped = { student ->
             scope.launch {
-                if (hasBalance) {
-                    container.studentsViewModel.archiveStudent(student.id)
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    val result = snackbarHostState.showInstant(
-                        message = context.getString(R.string.students_archived_snackbar, student.name),
-                        actionLabel = context.getString(R.string.action_undo),
-                        duration = SnackbarDuration.Short,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        container.studentsViewModel.restoreStudent(student.id)
-                    }
-                } else {
-                    container.studentsViewModel.deleteStudent(student.id)
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    snackbarHostState.showInstant(
-                        message = context.getString(R.string.students_deleted_snackbar, student.name),
-                    )
-                }
+                container.studentsViewModel.deleteStudent(student.id)
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                snackbarHostState.showInstant(
+                    message = context.getString(R.string.students_deleted_snackbar, student.name),
+                )
             }
         },
         onRetry = {
@@ -193,12 +178,20 @@ fun StudentListScreen(
     )
 
     if (showTagSummary) {
-        ModalBottomSheet(onDismissRequest = { showTagSummary = false }) {
+        val palette = rememberLedgerPalette()
+        ModalBottomSheet(
+            onDismissRequest = { showTagSummary = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.background,
+        ) {
             TagSummaryContent(
                 viewModel = container.studentsViewModel,
                 initialTag = null,
                 onDismiss = { showTagSummary = false },
-                onOpenStudentDetail = onOpenStudentDetail,
+                onOpenStudentDetail = { id ->
+                    showTagSummary = false
+                    onOpenStudentDetail(id)
+                },
             )
         }
     }
@@ -221,7 +214,7 @@ fun StudentListContent(
     onOpenStudentDetail: (Student) -> Unit,
     onAddStudent: () -> Unit,
     onConfirmSwipe: suspend (Student, PaiseBalance) -> Boolean,
-    onSwiped: (Student, Boolean) -> Unit,
+    onSwiped: (Student) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     filter: StudentFilter = StudentFilter.ALL,
@@ -478,7 +471,7 @@ private fun StudentListView(
     onOpenStudentDetail: (Student) -> Unit,
     onAddStudent: () -> Unit,
     onConfirmSwipe: suspend (Student, PaiseBalance) -> Boolean,
-    onSwiped: (Student, Boolean) -> Unit,
+    onSwiped: (Student) -> Unit,
 ) {
     val spacing = MaterialTheme.spacing
     val palette = rememberLedgerPalette()
@@ -621,7 +614,7 @@ private fun StudentListView(
                         student = student,
                         balance = balance,
                         confirmSwipe = { onConfirmSwipe(student, balance) },
-                        onSwiped = { onSwiped(student, balance.paise != 0) },
+                        onSwiped = { onSwiped(student) },
                         shape = itemShape,
                     ) {
                         StaggeredEntrance(
@@ -755,7 +748,7 @@ private fun StudentListEmptyPreview() {
             onOpenStudentDetail = {},
             onAddStudent = {},
             onConfirmSwipe = { _, _ -> false },
-            onSwiped = { _, _ -> },
+            onSwiped = { _ -> },
             onRetry = {},
         )
     }
@@ -791,7 +784,7 @@ private fun StudentListPopulatedPreview() {
             onOpenStudentDetail = {},
             onAddStudent = {},
             onConfirmSwipe = { _, _ -> false },
-            onSwiped = { _, _ -> },
+            onSwiped = { _ -> },
             onRetry = {},
         )
     }
