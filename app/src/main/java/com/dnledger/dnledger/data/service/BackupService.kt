@@ -8,6 +8,7 @@ import com.dnledger.dnledger.domain.model.PersonalRepayment
 import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.model.Tag
 import com.dnledger.dnledger.domain.model.TagAllocation
+import com.dnledger.dnledger.domain.model.TagSubtraction
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionCategory
 import com.dnledger.dnledger.domain.model.TransactionType
@@ -34,6 +35,7 @@ data class BackupPreview(
     val repayments: List<PersonalRepayment> = emptyList(),
     val tags: List<Tag> = emptyList(),
     val tagAllocations: List<TagAllocation> = emptyList(),
+    val tagSubtractions: List<TagSubtraction> = emptyList(),
     val skippedVoidedCount: Int = 0,
 )
 
@@ -138,7 +140,7 @@ object BackupService {
             }
             val seenPairs = mutableSetOf<Pair<String, String>>()
             val filteredAllocs = parsedAllocs.filter { alloc ->
-                alloc.amountPaise > 0 &&
+                alloc.amountPaise >= 0 &&
                     validTagIds.contains(alloc.tagId) &&
                     txIds.contains(alloc.transactionId) &&
                     studentIds.contains(alloc.studentId) &&
@@ -184,6 +186,20 @@ object BackupService {
             tagAllocations = allocs
         }
 
+        val validTagIdSet = tags.map { it.id }.toSet()
+        val subsArr = root.optJSONArray("tagSubtractions")
+        val tagSubtractions = if (subsArr != null) {
+            try {
+                mapsOf(subsArr).map { TagSubtraction.fromMap(it) }.filter {
+                    it.amountPaise > 0 && validTagIdSet.contains(it.tagId)
+                }
+            } catch (e: Exception) {
+                throw FormatException("Invalid tag subtraction in backup: ${e.message}", e)
+            }
+        } else {
+            emptyList()
+        }
+
         return BackupPreview(
             students = students,
             transactions = transactions.map { it.copy(tag = null) },
@@ -191,6 +207,7 @@ object BackupService {
             repayments = repayments,
             tags = tags,
             tagAllocations = tagAllocations,
+            tagSubtractions = tagSubtractions,
             skippedVoidedCount = skippedVoidedCount,
         )
     }
@@ -236,6 +253,7 @@ object BackupService {
                 val personalDao = database.personalDao()
                 val tagDao = database.tagDao()
 
+                tagDao.deleteAllSubtractions()
                 tagDao.deleteAllAllocations()
                 tagDao.deleteAllTags()
                 personalDao.deleteAllRepayments()
@@ -247,6 +265,7 @@ object BackupService {
                 backup.transactions.forEach { transactionDao.insert(it) }
                 backup.tags.forEach { tagDao.insertTag(it.toEntity()) }
                 backup.tagAllocations.forEach { tagDao.insertAllocation(it.toEntity()) }
+                backup.tagSubtractions.forEach { tagDao.insertSubtraction(it.toEntity()) }
                 backup.personalItems.forEach { personalDao.insert(it) }
                 backup.repayments.forEach { personalDao.insertRepaymentEntity(it.toEntity()) }
             }

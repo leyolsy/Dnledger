@@ -126,8 +126,29 @@ fun StudentDetailScreen(
     val studentTagViews by remember(studentId) {
         viewModel.observeTagViewsForStudent(studentId)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allTagMembers by viewModel.observeAllTagMembers().collectAsStateWithLifecycle(initialValue = emptyList())
+    val allTagSubtractions by viewModel.observeAllTagSubtractions().collectAsStateWithLifecycle(initialValue = emptyList())
     val tagsByTransaction = remember(studentTagViews) {
-        studentTagViews.groupBy { it.transactionId }
+        studentTagViews.filter { it.amountPaise > 0 }.groupBy { it.transactionId }
+    }
+    val tagHintByTransaction = remember(studentTagViews, allTagMembers, allTagSubtractions) {
+        val subsByTag = allTagSubtractions.groupBy { it.tagId }
+            .mapValues { (_, list) -> list.sumOf { it.amountPaise } }
+        val membersByTag = allTagMembers.groupBy { it.tagId }
+        val hintsByTx = mutableMapOf<String, MutableList<String>>()
+        for ((tagId, totalSub) in subsByTag) {
+            if (totalSub <= 0) continue
+            val tagMembers = membersByTag[tagId] ?: continue
+            val breakdowns = com.dnledger.dnledger.domain.model.computeTagBreakdowns(tagMembers, totalSub)
+            for (bd in breakdowns) {
+                if (bd.member.studentId == studentId && bd.subtractedSharePaise > 0) {
+                    val leftStr = AppCurrency.formatPaiseUnsigned(bd.remainingPaise)
+                    hintsByTx.getOrPut(bd.member.transactionId) { mutableListOf() }
+                        .add("$leftStr left in #${bd.member.tagName}")
+                }
+            }
+        }
+        hintsByTx.mapValues { (_, parts) -> parts.joinToString(" · ") }
     }
     val transactions = streamedTransactions ?: emptyList()
     val isLoading = student == null || streamedTransactions == null
@@ -492,6 +513,7 @@ fun StudentDetailScreen(
                                                         TransactionTile(
                                                             transaction = tx,
                                                             tags = txTags,
+                                                            tagHint = tagHintByTransaction[tx.id],
                                                             showTime = true,
                                                             dayGrouped = true,
                                                             onTap = {

@@ -68,10 +68,18 @@ fun TransactionEntryCoordinator(
     val scope = rememberCoroutineScope()
 
     request?.let { req ->
+        var lastTagRestore: Pair<String, Int>? = null
         AddTransactionSheetHost(
             student = req.fixedStudent,
             type = req.type,
             onSubmit = { student, draft ->
+                val isReturn = draft.type == TransactionType.GIVEN || draft.type == TransactionType.RETURNED_TO_STUDENT
+                lastTagRestore = if (isReturn && !draft.tag.isNullOrBlank()) {
+                    val existing = viewModel.findAllocationForStudentAndTagName(student.id, draft.tag)
+                    if (existing != null && existing.amountPaise > 0) existing.id to existing.amountPaise else null
+                } else {
+                    null
+                }
                 viewModel.addTransaction(
                     studentId = student.id,
                     type = draft.type,
@@ -84,8 +92,15 @@ fun TransactionEntryCoordinator(
                 )
             },
             loadTags = { viewModel.getAllTags().map { it.name } },
+            loadStudentActiveTags = { studentId ->
+                viewModel.getTagViewsForStudent(studentId).filter { it.amountPaise > 0 }
+            },
+            getStudentBalance = { studentId ->
+                viewModel.getBalance(studentId).paise
+            },
             onDismiss = onDismissRequest,
             onSaved = { tx ->
+                val restoreInfo = lastTagRestore
                 onTransactionLogged(tx)
                 scope.launch {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -97,6 +112,9 @@ fun TransactionEntryCoordinator(
                     if (result == SnackbarResult.ActionPerformed) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.deleteTransaction(tx.id)
+                        if (restoreInfo != null) {
+                            viewModel.restoreTagAllocationAmount(restoreInfo.first, restoreInfo.second)
+                        }
                     }
                 }
             },

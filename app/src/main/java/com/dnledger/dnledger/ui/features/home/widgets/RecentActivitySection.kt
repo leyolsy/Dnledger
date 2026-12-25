@@ -311,8 +311,9 @@ private fun HomeActivityRow(
         label = "txRowOffset",
     )
 
+    val activeTags = tags.filter { it.amountPaise > 0 }
     val isCredit = transaction.isCredit
-    val hasTags = tags.isNotEmpty()
+    val hasTags = activeTags.isNotEmpty()
     val accent = if (isCredit) palette.green else palette.amber
     val iconBg = if (isCredit) palette.greenSoft else palette.amberSoft
     val rowBg = if (hasTags) iconBg.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.Transparent
@@ -383,8 +384,8 @@ private fun HomeActivityRow(
                         textColor = palette.ink,
                     )
                 }
-                tags.forEach { tagView ->
-                    val label = if (tagView.amountPaise < txAbsPaise || tags.size > 1) {
+                activeTags.forEach { tagView ->
+                    val label = if (tagView.amountPaise < txAbsPaise || activeTags.size > 1) {
                         "#${tagView.tagName} · ${AppCurrency.formatPaiseUnsigned(tagView.amountPaise)}"
                     } else {
                         "#${tagView.tagName}"

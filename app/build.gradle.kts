@@ -14,8 +14,8 @@ android {
         applicationId = "com.dnledger.kotlin"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "1.3.28"
+        versionCode = 48
+        versionName = "1.3.30"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

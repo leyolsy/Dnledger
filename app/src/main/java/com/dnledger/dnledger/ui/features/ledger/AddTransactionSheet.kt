@@ -47,11 +47,14 @@ import com.dnledger.dnledger.domain.model.InsufficientBalanceException
 import com.dnledger.dnledger.domain.model.PaymentMode
 import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.model.Transaction
+import com.dnledger.dnledger.domain.model.TransactionTagView
 import com.dnledger.dnledger.domain.model.TransactionType
 import com.dnledger.dnledger.domain.util.AppCurrency
 import com.dnledger.dnledger.domain.util.AppLogger
 import com.dnledger.dnledger.ui.components.AmountInput
 import com.dnledger.dnledger.ui.components.AppButton
+import com.dnledger.dnledger.ui.components.DialogTone
+import com.dnledger.dnledger.ui.components.rememberConfirmDialog
 import com.dnledger.dnledger.ui.icons.AppIcons
 import com.dnledger.dnledger.ui.theme.DNledgerTheme
 import com.dnledger.dnledger.ui.theme.spacing
@@ -84,6 +87,8 @@ fun AddTransactionSheetHost(
     allowTypeChange: Boolean = false,
     initialAmountPaise: Int? = null,
     students: List<Student>? = null,
+    loadStudentActiveTags: suspend (String) -> List<TransactionTagView> = { emptyList() },
+    getStudentBalance: suspend (String) -> Int = { Int.MAX_VALUE },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -98,6 +103,8 @@ fun AddTransactionSheetHost(
             initialAmountPaise = initialAmountPaise,
             onSubmit = onSubmit,
             loadTags = loadTags,
+            loadStudentActiveTags = loadStudentActiveTags,
+            getStudentBalance = getStudentBalance,
             onDismiss = onDismiss,
             onSaved = onSaved,
             onOverdraw = onOverdraw,
@@ -121,6 +128,8 @@ fun AddTransactionContent(
     onOverdraw: (student: Student, availablePaise: Int, attemptedPaise: Int?) -> Unit,
     onError: () -> Unit,
     modifier: Modifier = Modifier,
+    loadStudentActiveTags: suspend (String) -> List<TransactionTagView> = { emptyList() },
+    getStudentBalance: suspend (String) -> Int = { Int.MAX_VALUE },
 ) {
     val spacing = MaterialTheme.spacing
     val colorScheme = MaterialTheme.colorScheme
@@ -153,10 +162,15 @@ fun AddTransactionContent(
             ""
         }
     }
+    val confirm = rememberConfirmDialog()
     var amount by remember(initialAmountPaise) { mutableStateOf(TextFieldValue(initialAmountText)) }
     var note by remember { mutableStateOf(TextFieldValue()) }
     var tag by remember { mutableStateOf(TextFieldValue()) }
     var tagAmount by remember { mutableStateOf(TextFieldValue()) }
+    var studentActiveTags by remember { mutableStateOf<List<TransactionTagView>>(emptyList()) }
+    var currentStudentBalancePaise by remember { mutableStateOf(Int.MAX_VALUE) }
+
+    val isReturnMode = selectedType == TransactionType.GIVEN || selectedType == TransactionType.RETURNED_TO_STUDENT
 
     LaunchedEffect(Unit) {
         try {
@@ -165,6 +179,58 @@ fun AddTransactionContent(
             throw e
         } catch (e: Exception) {
             AppLogger.debug("Failed to load tag suggestions", error = e)
+        }
+    }
+
+    LaunchedEffect(selectedStudent?.id, selectedType) {
+        val sid = selectedStudent?.id
+        if (sid != null) {
+            studentActiveTags = runCatching { loadStudentActiveTags(sid) }.getOrDefault(emptyList())
+            currentStudentBalancePaise = runCatching { getStudentBalance(sid) }.getOrDefault(Int.MAX_VALUE)
+        } else {
+            studentActiveTags = emptyList()
+            currentStudentBalancePaise = Int.MAX_VALUE
+        }
+    }
+
+    fun performSave(
+        saveStudent: Student,
+        finalAmountPaise: Int,
+        rawPaise: Int,
+        cleanTag: String?,
+        parsedTagAmount: Int?,
+    ) {
+        formError = null
+        amountError = null
+        noteError = null
+        isLoading = true
+
+        scope.launch {
+            try {
+                val source = if (selectedType == TransactionType.RECEIVED) paymentMode.dbValue else null
+                val draft = AddTransactionDraft(
+                    type = selectedType,
+                    amountPaise = finalAmountPaise,
+                    note = note.text.trim().ifEmpty { null },
+                    source = source,
+                    date = selectedDate,
+                    tag = cleanTag,
+                    tagAmountPaise = parsedTagAmount,
+                )
+                val saved = onSubmit(saveStudent, draft)
+                onSaved(saved)
+                onDismiss()
+            } catch (e: InsufficientBalanceException) {
+                onDismiss()
+                onOverdraw(saveStudent, e.availablePaise, rawPaise)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                formError = context.getString(R.string.error_log_amount)
+                onError()
+            } finally {
+                isLoading = false
+            }
         }
     }
 
@@ -194,6 +260,13 @@ fun AddTransactionContent(
             return
         }
 
+        // Hard stop: never allow returning more than the student's main balance.
+        if (isReturnMode && currentStudentBalancePaise != Int.MAX_VALUE && rawPaise > currentStudentBalancePaise) {
+            amountError = "Cannot return ${AppCurrency.formatPaiseUnsigned(rawPaise)} — ${saveStudent.name} only has ${AppCurrency.formatPaiseUnsigned(currentStudentBalancePaise)}."
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            return
+        }
+
         val finalAmountPaise =
             if (selectedType == TransactionType.ADJUSTMENT && !adjustmentPositive) {
                 -rawPaise
@@ -201,47 +274,41 @@ fun AddTransactionContent(
                 rawPaise
             }
 
-        formError = null
-        amountError = null
-        noteError = null
-        isLoading = true
-
-        scope.launch {
-            try {
-                val source = if (selectedType == TransactionType.RECEIVED) paymentMode.dbValue else null
-                val rawTag = tag.text.trim().ifEmpty { null }
-                val strippedTag = rawTag?.replace(Regex("^#+"), "")?.trim()
-                val cleanTag = if (!strippedTag.isNullOrEmpty()) strippedTag else null
-                val parsedTagAmount = if (cleanTag != null && tagAmount.text.isNotBlank()) {
-                    runCatching { AppCurrency.parseRupeesToPaise(tagAmount.text) }.getOrNull()
-                        ?.takeIf { it > 0 && it <= kotlin.math.abs(finalAmountPaise) }
-                } else {
-                    null
-                }
-                val draft = AddTransactionDraft(
-                    type = selectedType,
-                    amountPaise = finalAmountPaise,
-                    note = note.text.trim().ifEmpty { null },
-                    source = source,
-                    date = selectedDate,
-                    tag = cleanTag,
-                    tagAmountPaise = parsedTagAmount,
-                )
-                val saved = onSubmit(saveStudent, draft)
-                onSaved(saved)
-                onDismiss()
-            } catch (e: InsufficientBalanceException) {
-                onDismiss()
-                onOverdraw(saveStudent, e.availablePaise, rawPaise)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                formError = context.getString(R.string.error_log_amount)
-                onError()
-            } finally {
-                isLoading = false
-            }
+        val rawTag = tag.text.trim().ifEmpty { null }
+        val strippedTag = rawTag?.replace(Regex("^#+"), "")?.trim()
+        val cleanTag = if (!strippedTag.isNullOrEmpty()) strippedTag else null
+        val parsedTagAmount = if (!isReturnMode && cleanTag != null && tagAmount.text.isNotBlank()) {
+            runCatching { AppCurrency.parseRupeesToPaise(tagAmount.text) }.getOrNull()
+                ?.takeIf { it > 0 && it <= kotlin.math.abs(finalAmountPaise) }
+        } else {
+            null
         }
+
+        val matchedActiveTag = if (isReturnMode && cleanTag != null) {
+            studentActiveTags.firstOrNull { it.tagName.equals(cleanTag, ignoreCase = true) }
+        } else null
+
+        if (matchedActiveTag != null && rawPaise > matchedActiveTag.amountPaise) {
+            val extraFromMain = rawPaise - matchedActiveTag.amountPaise
+            val newMain = (currentStudentBalancePaise - rawPaise).coerceAtLeast(0)
+            scope.launch {
+                val confirmed = confirm.show(
+                    title = "Clear #${matchedActiveTag.tagName}?",
+                    message = "${saveStudent.name} has ${AppCurrency.formatPaiseUnsigned(matchedActiveTag.amountPaise)} in #${matchedActiveTag.tagName}. " +
+                        "Returning ${AppCurrency.formatPaiseUnsigned(rawPaise)} will clear #${matchedActiveTag.tagName} (moving to Settled) " +
+                        "and take ${AppCurrency.formatPaiseUnsigned(extraFromMain)} from the main balance.",
+                    confirmLabel = "Return ${AppCurrency.formatPaiseUnsigned(rawPaise)}",
+                    tone = DialogTone.WARNING,
+                    detailLabel = "#${matchedActiveTag.tagName}: ${AppCurrency.formatPaiseUnsigned(matchedActiveTag.amountPaise)} → ₹0 · Main: ${AppCurrency.formatPaiseUnsigned(currentStudentBalancePaise)} → ${AppCurrency.formatPaiseUnsigned(newMain)}",
+                )
+                if (confirmed) {
+                    performSave(saveStudent, finalAmountPaise, rawPaise, matchedActiveTag.tagName, null)
+                }
+            }
+            return
+        }
+
+        performSave(saveStudent, finalAmountPaise, rawPaise, cleanTag, parsedTagAmount)
     }
 
     val studentLabel = selectedStudent?.name ?: stringResource(R.string.tx_default_student)
@@ -362,57 +429,31 @@ fun AddTransactionContent(
 
         Spacer(modifier = Modifier.height(spacing.sm))
 
-        TextField(
-            value = tag,
-            onValueChange = { tag = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.tx_tag_label)) },
-            leadingIcon = {
-                Icon(
-                    imageVector = AppIcons.Tag,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant,
+        if (isReturnMode) {
+            if (studentActiveTags.isNotEmpty()) {
+                Text(
+                    text = "Deduct from tag (optional)",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
+                    ),
                 )
-            },
-            trailingIcon = {
-                if (tag.text.isNotEmpty()) {
-                    IconButton(onClick = { tag = TextFieldValue() }) {
-                        Icon(
-                            imageVector = AppIcons.X,
-                            contentDescription = stringResource(R.string.tx_clear_tag),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-        )
-
-        if (availableTags.isNotEmpty()) {
-            val tagFilter = tag.text.trim().removePrefix("#").lowercase(Locale.ROOT)
-            val matchingTags = if (tagFilter.isEmpty()) availableTags else availableTags.filter {
-                it.lowercase(Locale.ROOT).contains(tagFilter)
-            }
-            if (matchingTags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(spacing.xs))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    for (suggestion in matchingTags) {
-                        val isSelected = tag.text.trim().lowercase(Locale.ROOT) ==
-                            suggestion.lowercase(Locale.ROOT)
+                    for (tv in studentActiveTags) {
+                        val isSelected = tag.text.trim().equals(tv.tagName, ignoreCase = true)
                         FilterChip(
                             selected = isSelected,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tag = TextFieldValue(if (isSelected) "" else suggestion)
-                                if (isSelected) tagAmount = TextFieldValue()
+                                tag = TextFieldValue(if (isSelected) "" else tv.tagName)
                             },
                             label = {
                                 Text(
-                                    text = "#$suggestion",
+                                    text = "#${tv.tagName} · ${AppCurrency.formatPaiseUnsigned(tv.amountPaise)}",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = if (isSelected) {
                                             colorScheme.onPrimaryContainer
@@ -420,6 +461,7 @@ fun AddTransactionContent(
                                             colorScheme.onSurfaceVariant
                                         },
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontFeatureSettings = "tnum",
                                     ),
                                 )
                             },
@@ -428,21 +470,89 @@ fun AddTransactionContent(
                     }
                 }
             }
-        }
-
-        if (tag.text.trim().removePrefix("#").isNotEmpty()) {
-            Spacer(modifier = Modifier.height(spacing.xs))
+        } else {
             TextField(
-                value = tagAmount,
-                onValueChange = { tagAmount = it },
+                value = tag,
+                onValueChange = { tag = it },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Tag amount (optional, defaults to full)") },
-                prefix = { Text("₹ ") },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
-                ),
+                label = { Text(stringResource(R.string.tx_tag_label)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = AppIcons.Tag,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = colorScheme.onSurfaceVariant,
+                    )
+                },
+                trailingIcon = {
+                    if (tag.text.isNotEmpty()) {
+                        IconButton(onClick = { tag = TextFieldValue() }) {
+                            Icon(
+                                imageVector = AppIcons.X,
+                                contentDescription = stringResource(R.string.tx_clear_tag),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             )
+
+            if (availableTags.isNotEmpty()) {
+                val tagFilter = tag.text.trim().removePrefix("#").lowercase(Locale.ROOT)
+                val matchingTags = if (tagFilter.isEmpty()) availableTags else availableTags.filter {
+                    it.lowercase(Locale.ROOT).contains(tagFilter)
+                }
+                if (matchingTags.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        for (suggestion in matchingTags) {
+                            val isSelected = tag.text.trim().lowercase(Locale.ROOT) ==
+                                suggestion.lowercase(Locale.ROOT)
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tag = TextFieldValue(if (isSelected) "" else suggestion)
+                                    if (isSelected) tagAmount = TextFieldValue()
+                                },
+                                label = {
+                                    Text(
+                                        text = "#$suggestion",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = if (isSelected) {
+                                                colorScheme.onPrimaryContainer
+                                            } else {
+                                                colorScheme.onSurfaceVariant
+                                            },
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                    )
+                                },
+                                leadingIcon = {},
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (tag.text.trim().removePrefix("#").isNotEmpty()) {
+                Spacer(modifier = Modifier.height(spacing.xs))
+                TextField(
+                    value = tagAmount,
+                    onValueChange = { tagAmount = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Tag amount (optional, defaults to full)") },
+                    prefix = { Text("₹ ") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    ),
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(spacing.sm))

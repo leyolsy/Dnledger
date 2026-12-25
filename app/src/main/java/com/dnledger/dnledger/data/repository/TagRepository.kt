@@ -5,16 +5,19 @@ import com.dnledger.dnledger.data.local.DnledgerDatabase
 import com.dnledger.dnledger.data.local.TagAllocationEntity
 import com.dnledger.dnledger.data.local.TagDao
 import com.dnledger.dnledger.data.local.TagEntity
+import com.dnledger.dnledger.data.local.TagSubtractionEntity
 import com.dnledger.dnledger.data.local.TransactionDao
 import com.dnledger.dnledger.data.local.toModel
 import com.dnledger.dnledger.domain.model.Tag
 import com.dnledger.dnledger.domain.model.TagAllocation
 import com.dnledger.dnledger.domain.model.TagMemberRow
 import com.dnledger.dnledger.domain.model.TagMergeResult
+import com.dnledger.dnledger.domain.model.TagSubtraction
 import com.dnledger.dnledger.domain.model.TagSummary
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionTagView
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.util.Locale
 import java.util.UUID
@@ -46,6 +49,63 @@ class TagRepository(
     fun observeTagSummaries(): Flow<List<TagSummary>> = tagDao.observeTagSummaries()
 
     fun observeTagMembers(tagId: String): Flow<List<TagMemberRow>> = tagDao.observeTagMembers(tagId)
+
+    fun observeAllTagMembers(): Flow<List<TagMemberRow>> = tagDao.observeAllTagMembers()
+
+    fun observeSubtractions(tagId: String): Flow<List<TagSubtraction>> =
+        tagDao.observeSubtractions(tagId).map { list -> list.map { it.toModel() } }
+
+    fun observeAllSubtractions(): Flow<List<TagSubtraction>> =
+        tagDao.observeAllSubtractions().map { list -> list.map { it.toModel() } }
+
+    suspend fun getAllSubtractions(): List<TagSubtraction> =
+        tagDao.getAllSubtractions().map { it.toModel() }
+
+    suspend fun addSubtraction(
+        tagId: String,
+        amountPaise: Int,
+        note: String? = null,
+        date: Instant? = null,
+    ): TagSubtraction {
+        require(amountPaise > 0) { "Amount must be greater than zero." }
+        val now = clock()
+        val entity = TagSubtractionEntity(
+            id = UUID.randomUUID().toString(),
+            tagId = tagId,
+            amountPaise = amountPaise,
+            note = note?.trim()?.takeIf { it.isNotEmpty() },
+            date = date ?: now,
+            createdAt = now,
+        )
+        database.withTransaction {
+            tagDao.insertSubtraction(entity)
+            tagDao.touchTag(tagId, now)
+        }
+        return entity.toModel()
+    }
+
+    suspend fun updateSubtraction(
+        id: String,
+        amountPaise: Int,
+        note: String? = null,
+    ) {
+        require(amountPaise > 0) { "Amount must be greater than zero." }
+        val now = clock()
+        database.withTransaction {
+            val existing = tagDao.getSubtractionById(id) ?: return@withTransaction
+            tagDao.updateSubtraction(id, amountPaise, note?.trim()?.takeIf { it.isNotEmpty() })
+            tagDao.touchTag(existing.tagId, now)
+        }
+    }
+
+    suspend fun deleteSubtraction(id: String) {
+        val now = clock()
+        database.withTransaction {
+            val existing = tagDao.getSubtractionById(id) ?: return@withTransaction
+            tagDao.deleteSubtraction(id)
+            tagDao.touchTag(existing.tagId, now)
+        }
+    }
 
     suspend fun countAllocationsForStudent(studentId: String): Int =
         tagDao.countAllocationsForStudent(studentId)
@@ -171,6 +231,41 @@ class TagRepository(
     }
 
     /**
+     * Decreases a student's existing allocation for a tag when returning money.
+     * Never creates a duplicate student row. If the return equals or exceeds the
+     * allocation amount, the allocation drops to 0 (moving the student to Settled).
+     * Returns the previous amountPaise so Undo can restore it cleanly.
+     */
+    suspend fun returnFromTag(
+        studentId: String,
+        tagName: String,
+        returnAmountPaise: Int,
+    ): Pair<String, Int>? {
+        val cleaned = cleanTagName(tagName) ?: return null
+        if (returnAmountPaise <= 0) return null
+        val now = clock()
+        return database.withTransaction {
+            val tag = tagDao.getTagByNameIgnoreCase(cleaned) ?: return@withTransaction null
+            val existing = tagDao.getAllocationByTagAndStudent(tag.id, studentId) ?: return@withTransaction null
+            val prevAmount = existing.amountPaise
+            if (prevAmount <= 0) return@withTransaction null
+            val nextAmount = (prevAmount - returnAmountPaise).coerceAtLeast(0)
+            tagDao.updateAllocationAmount(existing.id, nextAmount, now)
+            tagDao.touchTag(tag.id, now)
+            existing.id to prevAmount
+        }
+    }
+
+    suspend fun restoreAllocationAmount(allocationId: String, amountPaise: Int) {
+        val now = clock()
+        database.withTransaction {
+            val existing = tagDao.getAllocationById(allocationId) ?: return@withTransaction
+            tagDao.updateAllocationAmount(existing.id, amountPaise.coerceAtLeast(0), now)
+            tagDao.touchTag(existing.tagId, now)
+        }
+    }
+
+    /**
      * Renames a tag, or merges it into an existing tag if [newName] matches another tag
      * (case-insensitive). When merging, each student stays listed AT MOST ONCE.
      */
@@ -231,6 +326,7 @@ class TagRepository(
                 }
             }
 
+            tagDao.moveSubtractionsToTag(source.id, existingTarget.id)
             tagDao.touchTag(existingTarget.id, now)
             tagDao.deleteTag(source.id)
 

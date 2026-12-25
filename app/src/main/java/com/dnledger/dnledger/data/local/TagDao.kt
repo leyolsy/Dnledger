@@ -42,6 +42,9 @@ interface TagDao {
     @Query("UPDATE tag_allocations SET transactionId = :transactionId, amountPaise = :amountPaise, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateAllocation(id: String, transactionId: String, amountPaise: Int, updatedAt: Instant)
 
+    @Query("UPDATE tag_allocations SET amountPaise = :amountPaise, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateAllocationAmount(id: String, amountPaise: Int, updatedAt: Instant)
+
     @Query("UPDATE tag_allocations SET tagId = :newTagId, updatedAt = :updatedAt WHERE id = :id")
     suspend fun moveAllocationToTag(id: String, newTagId: String, updatedAt: Instant)
 
@@ -138,6 +141,7 @@ interface TagDao {
                 ) THEN a.amountPaise
                 ELSE 0
             END), 0) AS totalGivenPaise,
+            COALESCE((SELECT SUM(s.amountPaise) FROM tag_subtractions s WHERE s.tagId = tg.id), 0) AS totalSubtractedPaise,
             COALESCE(SUM(CASE
                 WHEN t.id IS NOT NULL AND t.category = 'student' AND (
                     t.type IN ('received', 'returned_to_teacher') OR
@@ -148,8 +152,9 @@ interface TagDao {
                     (t.type = 'adjustment' AND t.amountPaise < 0)
                 ) THEN -a.amountPaise
                 ELSE 0
-            END), 0) AS netPaise,
-            COUNT(CASE WHEN t.id IS NOT NULL AND t.category = 'student' THEN a.id END) AS studentCount
+            END), 0) - COALESCE((SELECT SUM(s.amountPaise) FROM tag_subtractions s WHERE s.tagId = tg.id), 0) AS netPaise,
+            COUNT(CASE WHEN t.id IS NOT NULL AND t.category = 'student' AND a.amountPaise > 0 THEN a.id END) AS studentCount,
+            COUNT(CASE WHEN t.id IS NOT NULL AND t.category = 'student' AND a.amountPaise = 0 THEN a.id END) AS settledCount
         FROM tags tg
         LEFT JOIN tag_allocations a ON a.tagId = tg.id
         LEFT JOIN transactions t ON t.id = a.transactionId
@@ -182,6 +187,57 @@ interface TagDao {
         """,
     )
     fun observeTagMembers(tagId: String): Flow<List<TagMemberRow>>
+
+    @Query(
+        """
+        SELECT
+            a.id AS allocationId,
+            a.tagId AS tagId,
+            tg.name AS tagName,
+            a.transactionId AS transactionId,
+            a.studentId AS studentId,
+            s.name AS studentName,
+            a.amountPaise AS amountPaise,
+            t.amountPaise AS txAmountPaise,
+            t.type AS txType,
+            t.date AS txDate,
+            t.note AS txNote
+        FROM tag_allocations a
+        INNER JOIN tags tg ON tg.id = a.tagId
+        INNER JOIN transactions t ON t.id = a.transactionId
+        INNER JOIN students s ON s.id = a.studentId
+        WHERE t.category = 'student'
+        ORDER BY t.date DESC, s.name COLLATE NOCASE ASC
+        """,
+    )
+    fun observeAllTagMembers(): Flow<List<TagMemberRow>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertSubtraction(entity: TagSubtractionEntity)
+
+    @Query("UPDATE tag_subtractions SET amountPaise = :amountPaise, note = :note WHERE id = :id")
+    suspend fun updateSubtraction(id: String, amountPaise: Int, note: String?)
+
+    @Query("UPDATE tag_subtractions SET tagId = :newTagId WHERE tagId = :oldTagId")
+    suspend fun moveSubtractionsToTag(oldTagId: String, newTagId: String)
+
+    @Query("DELETE FROM tag_subtractions WHERE id = :id")
+    suspend fun deleteSubtraction(id: String)
+
+    @Query("SELECT * FROM tag_subtractions WHERE id = :id LIMIT 1")
+    suspend fun getSubtractionById(id: String): TagSubtractionEntity?
+
+    @Query("SELECT * FROM tag_subtractions WHERE tagId = :tagId ORDER BY date DESC, createdAt DESC")
+    fun observeSubtractions(tagId: String): Flow<List<TagSubtractionEntity>>
+
+    @Query("SELECT * FROM tag_subtractions ORDER BY date DESC, createdAt DESC")
+    fun observeAllSubtractions(): Flow<List<TagSubtractionEntity>>
+
+    @Query("SELECT * FROM tag_subtractions ORDER BY date DESC, createdAt DESC")
+    suspend fun getAllSubtractions(): List<TagSubtractionEntity>
+
+    @Query("DELETE FROM tag_subtractions")
+    suspend fun deleteAllSubtractions()
 
     @Query("DELETE FROM tag_allocations")
     suspend fun deleteAllAllocations()

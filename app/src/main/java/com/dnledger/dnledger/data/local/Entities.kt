@@ -13,6 +13,7 @@ import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.model.StudentStatus
 import com.dnledger.dnledger.domain.model.Tag
 import com.dnledger.dnledger.domain.model.TagAllocation
+import com.dnledger.dnledger.domain.model.TagSubtraction
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionCategory
 import com.dnledger.dnledger.domain.model.TransactionType
@@ -165,6 +166,47 @@ fun Tag.toEntity(): TagEntity = TagEntity(
     name = name,
     createdAt = createdAt,
     updatedAt = updatedAt,
+)
+
+@Entity(
+    tableName = "tag_subtractions",
+    foreignKeys = [
+        ForeignKey(
+            entity = TagEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tagId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(name = "idx_tag_sub_tag", value = ["tagId"]),
+    ],
+)
+data class TagSubtractionEntity(
+    @PrimaryKey val id: String,
+    val tagId: String,
+    val amountPaise: Int,
+    val note: String?,
+    val date: Instant,
+    val createdAt: Instant,
+)
+
+fun TagSubtractionEntity.toModel(): TagSubtraction = TagSubtraction(
+    id = id,
+    tagId = tagId,
+    amountPaise = amountPaise,
+    note = note,
+    date = date,
+    createdAt = createdAt,
+)
+
+fun TagSubtraction.toEntity(): TagSubtractionEntity = TagSubtractionEntity(
+    id = id,
+    tagId = tagId,
+    amountPaise = amountPaise,
+    note = note,
+    date = date,
+    createdAt = createdAt,
 )
 
 fun TagAllocationEntity.toModel(): TagAllocation = TagAllocation(

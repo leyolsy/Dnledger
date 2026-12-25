@@ -53,6 +53,7 @@ fun TransactionTile(
     modifier: Modifier = Modifier,
     studentName: String? = null,
     tags: List<TransactionTagView> = emptyList(),
+    tagHint: String? = null,
     showTime: Boolean = false,
     showDate: Boolean = true,
     dayGrouped: Boolean = false,
@@ -62,9 +63,10 @@ fun TransactionTile(
     onTagTap: ((String) -> Unit)? = null,
 ) {
     val palette = rememberLedgerPalette()
+    val activeTags = tags.filter { it.amountPaise > 0 }
     val isCredit = transaction.isCredit
-    val hasTags = tags.isNotEmpty()
-    val totalTaggedPaise = if (hasTags) tags.sumOf { it.amountPaise } else 0
+    val hasTags = activeTags.isNotEmpty()
+    val totalTaggedPaise = if (hasTags) activeTags.sumOf { it.amountPaise } else 0
     val txAbsPaise = abs(transaction.amountPaise)
     val isPartiallyTagged = hasTags && totalTaggedPaise < txAbsPaise
 
@@ -168,8 +170,8 @@ fun TransactionTile(
                             bgColor = if (mode == PaymentMode.ONLINE) palette.greenSoft else palette.shareTrack,
                         )
                     }
-                    tags.forEach { tagView ->
-                        val amountText = if (tagView.amountPaise < txAbsPaise || tags.size > 1) {
+                    activeTags.forEach { tagView ->
+                        val amountText = if (tagView.amountPaise < txAbsPaise || activeTags.size > 1) {
                             "#${tagView.tagName} · ${AppCurrency.formatPaiseUnsigned(tagView.amountPaise)}"
                         } else {
                             "#${tagView.tagName}"
@@ -193,6 +195,9 @@ fun TransactionTile(
                     if (note != null) add(note)
                     if (isPartiallyTagged) {
                         add("${AppCurrency.formatPaiseUnsigned(txAbsPaise - totalTaggedPaise)} untagged")
+                    }
+                    if (!tagHint.isNullOrBlank()) {
+                        add(tagHint)
                     }
                     if (timeLabel != null) add(timeLabel)
                 }

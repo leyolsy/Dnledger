@@ -2,6 +2,7 @@ package com.dnledger.dnledger.domain.model
 
 import com.dnledger.dnledger.domain.util.AppDate
 import java.time.Instant
+import kotlin.math.abs
 
 data class Tag(
     val id: String,
@@ -58,6 +59,38 @@ data class TagAllocation(
     }
 }
 
+data class TagSubtraction(
+    val id: String,
+    val tagId: String,
+    val amountPaise: Int,
+    val note: String?,
+    val date: Instant,
+    val createdAt: Instant,
+) {
+    fun toMap(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "tagId" to tagId,
+        "amountPaise" to amountPaise,
+        "note" to note,
+        "date" to AppDate.toDartIso8601(date),
+        "createdAt" to AppDate.toDartIso8601(createdAt),
+    )
+
+    companion object {
+        fun fromMap(map: Map<String, Any?>): TagSubtraction {
+            val now = Instant.now()
+            return TagSubtraction(
+                id = map["id"] as String,
+                tagId = map["tagId"] as String,
+                amountPaise = (map["amountPaise"] as Number).toInt(),
+                note = (map["note"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
+                date = (map["date"] as? String)?.let { AppDate.parseIsoInstant(it) } ?: now,
+                createdAt = (map["createdAt"] as? String)?.let { AppDate.parseIsoInstant(it) } ?: now,
+            )
+        }
+    }
+}
+
 data class TransactionTagView(
     val allocationId: String,
     val tagId: String,
@@ -91,9 +124,83 @@ data class TagMemberRow(
         get() = if (isCredit) amountPaise else -amountPaise
 }
 
+data class TagStudentBreakdown(
+    val member: TagMemberRow,
+    val subtractedSharePaise: Int,
+    val remainingPaise: Int,
+)
+
 data class TagMergeResult(
     val finalTagName: String,
     val wasMerged: Boolean,
     val combinedStudents: Int,
     val cappedStudents: Int,
 )
+
+/**
+ * Splits [totalSubtractedPaise] proportionally across all positive contributors in [members]
+ * using the largest-remainder method so the deducted paise sum is exact to the single paisa.
+ */
+fun computeTagBreakdowns(
+    members: List<TagMemberRow>,
+    totalSubtractedPaise: Int,
+): List<TagStudentBreakdown> {
+    if (members.isEmpty()) return emptyList()
+    val positives = members.filter { it.isCredit && it.amountPaise > 0 }
+    val poolTotal = positives.sumOf { it.amountPaise.toLong() }
+
+    if (totalSubtractedPaise <= 0 || poolTotal <= 0L) {
+        return members.map { m ->
+            TagStudentBreakdown(
+                member = m,
+                subtractedSharePaise = 0,
+                remainingPaise = m.signedAmountPaise,
+            )
+        }
+    }
+
+    val deductPool = totalSubtractedPaise.toLong().coerceAtMost(poolTotal)
+    val sharesByAlloc = mutableMapOf<String, Long>()
+    val remainders = mutableListOf<Pair<String, Long>>()
+    var allocatedSum = 0L
+
+    for (m in positives) {
+        val numerator = deductPool * m.amountPaise.toLong()
+        val floorShare = numerator / poolTotal
+        val rem = numerator % poolTotal
+        sharesByAlloc[m.allocationId] = floorShare
+        remainders.add(m.allocationId to rem)
+        allocatedSum += floorShare
+    }
+
+    var leftover = (deductPool - allocatedSum).toInt()
+    if (leftover > 0) {
+        remainders.sortByDescending { it.second }
+        var idx = 0
+        while (leftover > 0 && idx < remainders.size) {
+            val id = remainders[idx].first
+            sharesByAlloc[id] = (sharesByAlloc[id] ?: 0L) + 1L
+            leftover--
+            idx++
+        }
+    }
+
+    return members.map { m ->
+        val used = (sharesByAlloc[m.allocationId] ?: 0L).toInt()
+        val remaining = if (m.isCredit) m.amountPaise - used else m.signedAmountPaise
+        TagStudentBreakdown(
+            member = m,
+            subtractedSharePaise = used,
+            remainingPaise = remaining,
+        )
+    }
+}
+
+fun formatPaiseCompactHint(paise: Int): String {
+    val absPaise = abs(paise)
+    return if (absPaise % 100 == 0) {
+        "₹${absPaise / 100}"
+    } else {
+        "₹${absPaise / 100}.${(absPaise % 100).toString().padStart(2, '0')}"
+    }
+}

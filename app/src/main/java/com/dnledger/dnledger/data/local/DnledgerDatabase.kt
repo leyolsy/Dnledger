@@ -16,8 +16,9 @@ import java.util.UUID
         PersonalRepaymentEntity::class,
         TagEntity::class,
         TagAllocationEntity::class,
+        TagSubtractionEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 @TypeConverters(RoomConverters::class)
@@ -235,6 +236,25 @@ object Migrations {
         }
     }
 
+    val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS tag_subtractions (
+                  id TEXT PRIMARY KEY NOT NULL,
+                  tagId TEXT NOT NULL,
+                  amountPaise INTEGER NOT NULL,
+                  note TEXT,
+                  date TEXT NOT NULL,
+                  createdAt TEXT NOT NULL,
+                  FOREIGN KEY(tagId) REFERENCES tags(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """,
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_tag_sub_tag ON tag_subtractions(tagId)")
+        }
+    }
+
     fun runLegacy(db: SupportSQLiteDatabase, oldVersion: Int) {
         if (oldVersion < 2) MIGRATION_1_2.migrate(db)
         if (oldVersion < 3) MIGRATION_2_3.migrate(db)
@@ -246,6 +266,7 @@ object Migrations {
         runLegacy(db, oldVersion)
         if (oldVersion < 6) MIGRATION_5_6.migrate(db)
         if (oldVersion < 7) MIGRATION_6_7.migrate(db)
+        if (oldVersion < 8) MIGRATION_7_8.migrate(db)
     }
 
     private fun addColumnIfMissing(db: SupportSQLiteDatabase, table: String, columnDef: String) {

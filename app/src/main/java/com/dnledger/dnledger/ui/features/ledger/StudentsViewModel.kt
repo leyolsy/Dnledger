@@ -12,6 +12,7 @@ import com.dnledger.dnledger.domain.model.Tag
 import com.dnledger.dnledger.domain.model.TagAllocation
 import com.dnledger.dnledger.domain.model.TagMemberRow
 import com.dnledger.dnledger.domain.model.TagMergeResult
+import com.dnledger.dnledger.domain.model.TagSubtraction
 import com.dnledger.dnledger.domain.model.TagSummary
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionCategory
@@ -124,6 +125,33 @@ class StudentsViewModel(
 
     fun observeTagMembers(tagId: String): Flow<List<TagMemberRow>> = tagRepo.observeTagMembers(tagId)
 
+    fun observeAllTagMembers(): Flow<List<TagMemberRow>> = tagRepo.observeAllTagMembers()
+
+    fun observeTagSubtractions(tagId: String): Flow<List<TagSubtraction>> =
+        tagRepo.observeSubtractions(tagId)
+
+    fun observeAllTagSubtractions(): Flow<List<TagSubtraction>> =
+        tagRepo.observeAllSubtractions()
+
+    suspend fun addTagSubtraction(
+        tagId: String,
+        amountPaise: Int,
+        note: String? = null,
+        date: Instant? = null,
+    ): TagSubtraction = tagRepo.addSubtraction(tagId, amountPaise, note, date)
+
+    suspend fun updateTagSubtraction(
+        id: String,
+        amountPaise: Int,
+        note: String? = null,
+    ) {
+        tagRepo.updateSubtraction(id, amountPaise, note)
+    }
+
+    suspend fun deleteTagSubtraction(id: String) {
+        tagRepo.deleteSubtraction(id)
+    }
+
     fun observeTagViewsForStudent(studentId: String): Flow<List<TransactionTagView>> =
         tagRepo.observeTagViewsForStudent(studentId)
 
@@ -154,6 +182,16 @@ class StudentsViewModel(
 
     suspend fun removeTagAllocation(allocationId: String) {
         tagRepo.removeAllocation(allocationId)
+    }
+
+    suspend fun returnFromTag(
+        studentId: String,
+        tagName: String,
+        returnAmountPaise: Int,
+    ): Pair<String, Int>? = tagRepo.returnFromTag(studentId, tagName, returnAmountPaise)
+
+    suspend fun restoreTagAllocationAmount(allocationId: String, amountPaise: Int) {
+        tagRepo.restoreAllocationAmount(allocationId, amountPaise)
     }
 
     suspend fun renameOrMergeTag(tagId: String, newName: String): TagMergeResult =
@@ -220,9 +258,17 @@ class StudentsViewModel(
         )
         val cleanTag = TagRepository.cleanTagName(tagName)
         if (cleanTag != null) {
-            val allocPaise = (tagAmountPaise ?: kotlin.math.abs(created.amountPaise))
-                .coerceIn(1, kotlin.math.abs(created.amountPaise))
-            tagRepo.assignOrUpdateTag(created, cleanTag, allocPaise)
+            val isOutgoingReturn = type == TransactionType.GIVEN || type == TransactionType.RETURNED_TO_STUDENT
+            if (isOutgoingReturn) {
+                val existing = tagRepo.findAllocationForStudentAndTagName(studentId, cleanTag)
+                if (existing != null && existing.amountPaise > 0) {
+                    tagRepo.returnFromTag(studentId, cleanTag, kotlin.math.abs(created.amountPaise))
+                }
+            } else {
+                val allocPaise = (tagAmountPaise ?: kotlin.math.abs(created.amountPaise))
+                    .coerceIn(1, kotlin.math.abs(created.amountPaise))
+                tagRepo.assignOrUpdateTag(created, cleanTag, allocPaise)
+            }
         }
         return created
     }

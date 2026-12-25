@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
@@ -40,15 +41,20 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dnledger.dnledger.domain.model.TagMemberRow
+import com.dnledger.dnledger.domain.model.TagStudentBreakdown
+import com.dnledger.dnledger.domain.model.TagSubtraction
 import com.dnledger.dnledger.domain.model.TagSummary
+import com.dnledger.dnledger.domain.model.computeTagBreakdowns
 import com.dnledger.dnledger.domain.util.AppCurrency
 import com.dnledger.dnledger.domain.util.AppDate
 import com.dnledger.dnledger.ui.components.DialogTone
@@ -60,10 +66,16 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
+private enum class TagMemberFilter {
+    IN,
+    SETTLED,
+}
+
 @Composable
 fun TagDetailBody(
     tag: TagSummary,
     members: List<TagMemberRow>,
+    subtractions: List<TagSubtraction>,
     viewModel: StudentsViewModel,
     onOpenStudentDetail: (String) -> Unit,
     onFeedback: (String) -> Unit,
@@ -73,10 +85,23 @@ fun TagDetailBody(
     val scope = rememberCoroutineScope()
     val cardShape = RoundedCornerShape(18.dp)
 
+    val activeMembers = remember(members) { members.filter { it.amountPaise > 0 } }
+    val settledMembers = remember(members) { members.filter { it.amountPaise == 0 } }
+    val breakdowns = remember(activeMembers, tag.totalSubtractedPaise) {
+        computeTagBreakdowns(activeMembers, tag.totalSubtractedPaise)
+    }
+
+    var memberFilter by remember { mutableStateOf(TagMemberFilter.IN) }
     var selectedMember by remember { mutableStateOf<TagMemberRow?>(null) }
     var editAmountInput by remember { mutableStateOf("") }
     var editError by remember { mutableStateOf<String?>(null) }
 
+    var selectedSubtraction by remember { mutableStateOf<TagSubtraction?>(null) }
+    var editSubAmount by remember { mutableStateOf("") }
+    var editSubNote by remember { mutableStateOf("") }
+    var editSubError by remember { mutableStateOf<String?>(null) }
+
+    val totalOut = tag.totalOutPaise
     val netColor = when {
         tag.netPaise > 0 -> palette.green
         tag.netPaise < 0 -> palette.amber
@@ -88,7 +113,7 @@ fun TagDetailBody(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // One white summary card with In vs Out split bar
+        // One white summary card with In vs Out/Subtracted split bar
         item(key = "tag-detail-summary") {
             Column(
                 modifier = Modifier
@@ -99,7 +124,7 @@ fun TagDetailBody(
                     .padding(16.dp),
             ) {
                 Text(
-                    text = "NET IN TAG",
+                    text = "REMAINING IN TAG",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = HankenGrotesk,
                         color = palette.muted,
@@ -120,8 +145,7 @@ fun TagDetailBody(
                     ),
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                // Split bar (Received = green, Returned = amber)
-                val totalSplit = (tag.totalReceivedPaise + tag.totalGivenPaise).coerceAtLeast(1)
+                val totalSplit = (tag.totalReceivedPaise + totalOut).coerceAtLeast(1)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -139,10 +163,10 @@ fun TagDetailBody(
                                 .background(palette.green),
                         )
                     }
-                    if (tag.totalGivenPaise > 0) {
+                    if (totalOut > 0) {
                         Box(
                             modifier = Modifier
-                                .weight((tag.totalGivenPaise.toFloat() / totalSplit).coerceAtLeast(0.04f))
+                                .weight((totalOut.toFloat() / totalSplit).coerceAtLeast(0.04f))
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(99.dp))
                                 .background(palette.amber),
@@ -165,10 +189,14 @@ fun TagDetailBody(
                         ),
                     )
                     Text(
-                        text = "Out ${AppCurrency.formatPaise(-tag.totalGivenPaise)}",
+                        text = if (tag.totalSubtractedPaise > 0) {
+                            "Spent ${AppCurrency.formatPaise(-totalOut)}"
+                        } else {
+                            "Out ${AppCurrency.formatPaise(-totalOut)}"
+                        },
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = HankenGrotesk,
-                            color = if (tag.totalGivenPaise > 0) palette.amber else palette.muted,
+                            color = if (totalOut > 0) palette.amber else palette.muted,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             fontFeatureSettings = "tnum",
@@ -178,26 +206,82 @@ fun TagDetailBody(
             }
         }
 
-        // Section label
+        // Section label + In / Settled filter pills
         item(key = "tag-members-header") {
-            Text(
-                text = "STUDENTS · ${members.size}",
+            Row(
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .semantics { heading() },
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = HankenGrotesk,
-                    color = palette.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.72.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-            )
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (memberFilter == TagMemberFilter.IN) {
+                        "STUDENTS · ${activeMembers.size}"
+                    } else {
+                        "SETTLED · ${settledMembers.size}"
+                    },
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = HankenGrotesk,
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.72.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+                Row(
+                    modifier = Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(
+                        TagMemberFilter.IN to "In · ${activeMembers.size}",
+                        TagMemberFilter.SETTLED to "Settled · ${settledMembers.size}",
+                    ).forEach { (filter, label) ->
+                        val isSelected = memberFilter == filter
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(if (isSelected) palette.ink else palette.surface)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) palette.ink else palette.line,
+                                    RoundedCornerShape(99.dp),
+                                )
+                                .semantics {
+                                    role = Role.RadioButton
+                                    selected = isSelected
+                                }
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    memberFilter = filter
+                                }
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = if (isSelected) palette.onInk else palette.muted,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // Grouped card of unique students
+        // Grouped card of unique students (In vs Settled)
         item(key = "tag-members-card") {
+            val showingSettled = memberFilter == TagMemberFilter.SETTLED
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -205,47 +289,196 @@ fun TagDetailBody(
                     .background(palette.surface)
                     .border(1.dp, palette.line, cardShape),
             ) {
-                if (members.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = "No students in this tag",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = HankenGrotesk,
-                                color = palette.ink,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Tap a transaction inside a student's page to add them here.",
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = HankenGrotesk,
-                                color = palette.muted,
-                                fontSize = 12.5.sp,
-                            ),
-                        )
+                if (showingSettled) {
+                    if (settledMembers.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "No settled students",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = palette.ink,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Students whose tag balance is returned to ₹0 appear here.",
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = palette.muted,
+                                    fontSize = 12.5.sp,
+                                ),
+                            )
+                        }
+                    } else {
+                        settledMembers.forEachIndexed { idx, row ->
+                            if (idx > 0) {
+                                HorizontalDivider(thickness = 1.dp, color = palette.line)
+                            }
+                            TagSettledMemberRow(
+                                row = row,
+                                onTap = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedMember = row
+                                    editAmountInput = paiseToPlainRupees(row.amountPaise)
+                                    editError = null
+                                },
+                            )
+                        }
                     }
                 } else {
-                    members.forEachIndexed { idx, row ->
+                    if (breakdowns.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = if (settledMembers.isNotEmpty()) "Everyone is settled" else "No students in this tag",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = palette.ink,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (settledMembers.isNotEmpty()) {
+                                    "Switch to Settled to view returned members."
+                                } else {
+                                    "Tap a transaction inside a student's page to add them here."
+                                },
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = palette.muted,
+                                    fontSize = 12.5.sp,
+                                ),
+                            )
+                        }
+                    } else {
+                        breakdowns.forEachIndexed { idx, breakdown ->
+                            if (idx > 0) {
+                                HorizontalDivider(thickness = 1.dp, color = palette.line)
+                            }
+                            TagMemberListRow(
+                                breakdown = breakdown,
+                                onTap = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedMember = breakdown.member
+                                    editAmountInput = paiseToPlainRupees(breakdown.member.amountPaise)
+                                    editError = null
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Subtracted / Spend log section (only visible when subtractions exist)
+        if (subtractions.isNotEmpty()) {
+            item(key = "tag-subtractions-header") {
+                Text(
+                    text = "SUBTRACTED · ${subtractions.size}",
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .semantics { heading() },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = HankenGrotesk,
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.72.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+            item(key = "tag-subtractions-card") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.line, cardShape),
+                ) {
+                    subtractions.forEachIndexed { idx, sub ->
                         if (idx > 0) {
                             HorizontalDivider(thickness = 1.dp, color = palette.line)
                         }
-                        TagMemberListRow(
-                            row = row,
-                            onTap = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedMember = row
-                                editAmountInput = paiseToPlainRupees(row.amountPaise)
-                                editError = null
-                            },
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 60.dp)
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedSubtraction = sub
+                                    editSubAmount = paiseToPlainRupees(sub.amountPaise)
+                                    editSubNote = sub.note.orEmpty()
+                                    editSubError = null
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.amberSoft),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Minus,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = palette.amber,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = sub.note?.takeIf { it.isNotBlank() } ?: "Subtracted from tag",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.ink,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                )
+                                Text(
+                                    text = AppDate.formatShort(sub.date),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = HankenGrotesk,
+                                        color = palette.muted,
+                                        fontSize = 12.sp,
+                                    ),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = AppCurrency.formatPaise(-sub.amountPaise),
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = HankenGrotesk,
+                                    color = palette.amber,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -370,14 +603,121 @@ fun TagDetailBody(
             )
         }
     }
+
+    // Edit or delete a subtraction dialog
+    val activeSub = selectedSubtraction
+    if (activeSub != null) {
+        DnDialogContainer(
+            title = "Edit subtraction",
+            subtitle = "#${tag.tag} · ${AppDate.formatShort(activeSub.date)}",
+            icon = AppIcons.Minus,
+            tone = DialogTone.WARNING,
+            onDismissRequest = { selectedSubtraction = null },
+        ) {
+            OutlinedTextField(
+                value = editSubAmount,
+                onValueChange = {
+                    editSubAmount = it
+                    editSubError = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                label = { Text("Amount") },
+                prefix = { Text("₹ ") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.amber,
+                    unfocusedBorderColor = palette.line,
+                ),
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = editSubNote,
+                onValueChange = { editSubNote = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                label = { Text("Note (optional)") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.amber,
+                    unfocusedBorderColor = palette.line,
+                ),
+            )
+            editSubError?.let { err ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = HankenGrotesk,
+                        color = palette.danger,
+                        fontSize = 12.sp,
+                    ),
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.dangerSoft)
+                    .semantics { role = Role.Button }
+                    .clickable {
+                        scope.launch {
+                            viewModel.deleteTagSubtraction(activeSub.id)
+                            selectedSubtraction = null
+                            onFeedback("Removed subtraction of ${AppCurrency.formatPaiseUnsigned(activeSub.amountPaise)}")
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Delete subtraction",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = HankenGrotesk,
+                        color = palette.danger,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            DnDialogActionRow(
+                cancelLabel = "Cancel",
+                confirmLabel = "Save",
+                tone = DialogTone.WARNING,
+                onCancel = { selectedSubtraction = null },
+                onConfirm = {
+                    val parsed = runCatching { AppCurrency.parseRupeesToPaise(editSubAmount) }.getOrNull()
+                    if (parsed == null || parsed <= 0) {
+                        editSubError = "Enter an amount above ₹0."
+                    } else {
+                        scope.launch {
+                            try {
+                                viewModel.updateTagSubtraction(activeSub.id, parsed, editSubNote)
+                                selectedSubtraction = null
+                                onFeedback("Updated subtraction to ${AppCurrency.formatPaiseUnsigned(parsed)}")
+                            } catch (e: Exception) {
+                                editSubError = e.message ?: "Could not update."
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
 }
 
 @Composable
 private fun TagMemberListRow(
-    row: TagMemberRow,
+    breakdown: TagStudentBreakdown,
     onTap: () -> Unit,
 ) {
+    val row = breakdown.member
     val palette = rememberLedgerPalette()
+    val hasDeduction = breakdown.subtractedSharePaise > 0
     val accent = if (row.isCredit) palette.green else palette.amber
     val accentSoft = if (row.isCredit) palette.greenSoft else palette.amberSoft
     val initials = remember(row.studentName) {
@@ -436,7 +776,9 @@ private fun TagMemberListRow(
             )
             val meta = buildList {
                 add(row.txType.label)
-                if (isPartial) {
+                if (hasDeduction) {
+                    add("${AppCurrency.formatPaiseUnsigned(breakdown.subtractedSharePaise)} used")
+                } else if (isPartial) {
                     add("${AppCurrency.formatPaiseUnsigned(row.amountPaise)} of ${AppCurrency.formatPaiseUnsigned(txAbs)}")
                 }
                 add(AppDate.formatShort(row.txDate))
@@ -454,16 +796,128 @@ private fun TagMemberListRow(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            if (hasDeduction) {
+                Text(
+                    text = if (breakdown.remainingPaise == 0) "Settled" else "${AppCurrency.formatPaiseUnsigned(breakdown.remainingPaise)}",
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = HankenGrotesk,
+                        color = if (breakdown.remainingPaise > 0) palette.green else palette.muted,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+                Text(
+                    text = "of ${AppCurrency.formatPaiseUnsigned(row.amountPaise)}",
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = HankenGrotesk,
+                        color = palette.muted,
+                        fontSize = 11.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            } else {
+                Text(
+                    text = AppCurrency.formatPaise(row.signedAmountPaise),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = HankenGrotesk,
+                        color = accent,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagSettledMemberRow(
+    row: TagMemberRow,
+    onTap: () -> Unit,
+) {
+    val palette = rememberLedgerPalette()
+    val initials = remember(row.studentName) {
+        row.studentName
+            .trim()
+            .split(Regex("\\s+"))
+            .mapNotNull { token ->
+                val cp = token.codePoints().filter { Character.isLetterOrDigit(it) }.findFirst()
+                if (cp.isPresent) String(Character.toChars(cp.asInt)) else null
+            }
+            .take(2)
+            .joinToString("")
+            .uppercase(Locale.ROOT)
+            .ifEmpty { "?" }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .clickable(onClick = onTap)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.shareTrack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = HankenGrotesk,
+                    color = palette.muted,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = row.studentName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = HankenGrotesk,
+                    color = palette.muted,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+            )
+            Text(
+                text = "Returned · ${AppDate.formatShort(row.txDate)}",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = HankenGrotesk,
+                    color = palette.muted,
+                    fontSize = 12.sp,
+                ),
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = AppCurrency.formatPaise(row.signedAmountPaise),
+            text = "Settled",
             maxLines = 1,
             softWrap = false,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = HankenGrotesk,
-                color = accent,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
+                color = palette.muted,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
             ),
         )
     }

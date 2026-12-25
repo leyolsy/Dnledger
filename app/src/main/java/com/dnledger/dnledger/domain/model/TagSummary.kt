@@ -5,6 +5,11 @@ data class TagSummary(
     val tag: String,
     val totalReceivedPaise: Int,
     val totalGivenPaise: Int,
+    val totalSubtractedPaise: Int = 0,
     val netPaise: Int,
     val studentCount: Int,
-)
+    val settledCount: Int = 0,
+) {
+    val totalOutPaise: Int
+        get() = totalGivenPaise + totalSubtractedPaise
+}
