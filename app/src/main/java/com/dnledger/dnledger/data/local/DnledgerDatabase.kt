@@ -17,7 +17,7 @@ import java.util.UUID
         TagEntity::class,
         TagAllocationEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 @TypeConverters(RoomConverters::class)
@@ -224,12 +224,28 @@ object Migrations {
         }
     }
 
-    fun run(db: SupportSQLiteDatabase, oldVersion: Int) {
+    /**
+     * Repairs devices that installed v1.3.27 where LegacyDatabaseAdapter pre-bumped
+     * SQLite user_version to 6 before Room updated room_master_table's identity hash.
+     * Ensures tags & tag_allocations match Room's exact schema and migrates any remaining inline tags.
+     */
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_5_6.migrate(db)
+        }
+    }
+
+    fun runLegacy(db: SupportSQLiteDatabase, oldVersion: Int) {
         if (oldVersion < 2) MIGRATION_1_2.migrate(db)
         if (oldVersion < 3) MIGRATION_2_3.migrate(db)
         if (oldVersion < 4) MIGRATION_3_4.migrate(db)
         if (oldVersion < 5) MIGRATION_4_5.migrate(db)
+    }
+
+    fun run(db: SupportSQLiteDatabase, oldVersion: Int) {
+        runLegacy(db, oldVersion)
         if (oldVersion < 6) MIGRATION_5_6.migrate(db)
+        if (oldVersion < 7) MIGRATION_6_7.migrate(db)
     }
 
     private fun addColumnIfMissing(db: SupportSQLiteDatabase, table: String, columnDef: String) {

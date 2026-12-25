@@ -109,7 +109,19 @@ object LegacyDatabaseAdapter {
             .withZone(ZoneOffset.UTC)
 
     fun reconcile(context: Context, dbName: String) {
-        if (!context.getDatabasePath(dbName).exists()) return
+        val dbFile = context.getDatabasePath(dbName)
+        if (!dbFile.exists()) return
+        val currentVersion = runCatching {
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                dbFile.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+            ).use { it.version }
+        }.getOrDefault(0)
+
+        // Never pre-empt Room-managed migrations (v5+). Only reconcile legacy pre-v5 databases.
+        if (currentVersion >= 5) return
+
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name(dbName)
@@ -125,11 +137,11 @@ object LegacyDatabaseAdapter {
         }
     }
 
-    private class LegacyCallback : SupportSQLiteOpenHelper.Callback(6) {
+    private class LegacyCallback : SupportSQLiteOpenHelper.Callback(5) {
         override fun onCreate(db: SupportSQLiteDatabase) = Unit
 
         override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            Migrations.run(db, oldVersion)
+            Migrations.runLegacy(db, oldVersion)
         }
     }
 
