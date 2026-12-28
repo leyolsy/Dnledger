@@ -674,7 +674,7 @@ fun TagDetailBody(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Delete subtraction",
+                    text = "Delete subtraction (restores main balances)",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = HankenGrotesk,
                         color = palette.danger,

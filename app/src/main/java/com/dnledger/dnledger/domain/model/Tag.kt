@@ -196,6 +196,51 @@ fun computeTagBreakdowns(
     }
 }
 
+/**
+ * Computes total proportional tag-subtraction deductions per student across all tags.
+ * Matches the exact paise split shown inside each tag detail view.
+ */
+fun computeTagDeductionsByStudent(
+    members: List<TagMemberRow>,
+    subtractions: List<TagSubtraction>,
+): Map<String, Int> {
+    if (members.isEmpty() || subtractions.isEmpty()) return emptyMap()
+    val membersByTag = members.groupBy { it.tagId }
+    val subtractedByTag = subtractions.groupBy { it.tagId }
+        .mapValues { (_, list) ->
+            list.sumOf { it.amountPaise.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
+    val totals = mutableMapOf<String, Long>()
+    for ((tagId, totalSub) in subtractedByTag) {
+        if (totalSub <= 0) continue
+        val tagMembers = membersByTag[tagId].orEmpty().filter { it.amountPaise > 0 }
+        if (tagMembers.isEmpty()) continue
+        for (bd in computeTagBreakdowns(tagMembers, totalSub)) {
+            if (bd.subtractedSharePaise > 0) {
+                val sid = bd.member.studentId
+                totals[sid] = (totals[sid] ?: 0L) + bd.subtractedSharePaise.toLong()
+            }
+        }
+    }
+    return totals.mapValues { (_, sum) -> sum.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+}
+
+/**
+ * Subtracts each student's proportional tag-subtraction deductions from their raw transaction balance.
+ */
+fun applyTagDeductions(
+    rawBalances: Map<String, PaiseBalance>,
+    deductions: Map<String, Int>,
+): Map<String, PaiseBalance> {
+    if (deductions.isEmpty()) return rawBalances
+    val allIds = rawBalances.keys + deductions.keys
+    return allIds.associateWith { id ->
+        val raw = rawBalances[id]?.paise ?: 0
+        val deducted = deductions[id] ?: 0
+        PaiseBalance(raw - deducted)
+    }
+}
+
 fun formatPaiseCompactHint(paise: Int): String {
     val absPaise = abs(paise)
     return if (absPaise % 100 == 0) {

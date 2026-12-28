@@ -16,6 +16,7 @@ import com.dnledger.dnledger.domain.model.SummaryReportData
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionReportItem
 import com.dnledger.dnledger.domain.model.TransactionTagView
+import com.dnledger.dnledger.domain.model.applyTagDeductions
 import java.time.Instant
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Job
@@ -85,9 +86,13 @@ class DashboardViewModel(
                         personalRepo.observeSummary(),
                         personalCashOnHand,
                         tagRepo.observeAllTagViews(),
-                    ) { personal, cash, tagViews -> Triple(personal, cash, tagViews) },
-                ) { (recent, students, balances), (personal, cash, tagViews) ->
-                    buildDashboard(recent, students, balances, personal, cash, tagViews)
+                        tagRepo.observeTagDeductionsByStudent(),
+                    ) { personal, cash, tagViews, tagDeductions ->
+                        DashboardTagBundle(personal, cash, tagViews, tagDeductions)
+                    },
+                ) { (recent, students, rawBalances), bundle ->
+                    val balances = applyTagDeductions(rawBalances, bundle.tagDeductions)
+                    buildDashboard(recent, students, balances, bundle.personal, bundle.cash, bundle.tagViews)
                 }.collect { next ->
                     mutableState.value = next
                 }
@@ -103,7 +108,9 @@ class DashboardViewModel(
 
     suspend fun getSummaryReportData(): SummaryReportData {
         val students = studentRepo.getAll()
-        val balances = transactionRepo.getAllBalances()
+        val rawBalances = transactionRepo.getAllBalances()
+        val tagDeductions = tagRepo.getTagDeductionsByStudent()
+        val balances = applyTagDeductions(rawBalances, tagDeductions)
         val transactions = transactionRepo.getAll()
 
         val studentItems = students
@@ -214,6 +221,13 @@ class DashboardViewModel(
             errorMessage = null,
         )
     }
+
+    private data class DashboardTagBundle(
+        val personal: PersonalRepository.PersonalSummary,
+        val cash: Int,
+        val tagViews: List<TransactionTagView>,
+        val tagDeductions: Map<String, Int>,
+    )
 
     private companion object {
         const val RECENT_LIMIT = 15

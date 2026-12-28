@@ -212,6 +212,30 @@ interface TagDao {
     )
     fun observeAllTagMembers(): Flow<List<TagMemberRow>>
 
+    @Query(
+        """
+        SELECT
+            a.id AS allocationId,
+            a.tagId AS tagId,
+            tg.name AS tagName,
+            a.transactionId AS transactionId,
+            a.studentId AS studentId,
+            s.name AS studentName,
+            a.amountPaise AS amountPaise,
+            t.amountPaise AS txAmountPaise,
+            t.type AS txType,
+            t.date AS txDate,
+            t.note AS txNote
+        FROM tag_allocations a
+        INNER JOIN tags tg ON tg.id = a.tagId
+        INNER JOIN transactions t ON t.id = a.transactionId
+        INNER JOIN students s ON s.id = a.studentId
+        WHERE t.category = 'student'
+        ORDER BY t.date DESC, s.name COLLATE NOCASE ASC
+        """,
+    )
+    suspend fun getAllTagMembers(): List<TagMemberRow>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSubtraction(entity: TagSubtractionEntity)
 

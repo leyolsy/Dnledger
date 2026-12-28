@@ -63,6 +63,7 @@ fun CustodySummaryBar(
     totalInPaise: Long = 0L,
     totalOutPaise: Long = 0L,
     positiveCustodyTotalPaise: Long = 0L,
+    tagDeductedPaise: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberLedgerPalette()
@@ -268,6 +269,34 @@ fun CustodySummaryBar(
                     valueColor = if (custodyTotal.isNegative) palette.amber else palette.ink,
                     modifier = Modifier.weight(1.1f),
                 )
+            }
+
+            if (tagDeductedPaise > 0) {
+                HorizontalDivider(thickness = 1.dp, color = palette.line)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Tags,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = palette.amber,
+                    )
+                    Text(
+                        text = "Total out includes ${AppCurrency.formatPaiseUnsigned(tagDeductedPaise)} spent from tags",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = HankenGrotesk,
+                            color = palette.muted,
+                            fontSize = 11.5.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
             }
 
             if (isNegative) {

@@ -194,6 +194,7 @@ fun HomeScreen(
         request = recordRequest,
         overdraw = overdraw,
         studentsForPicker = studentsState.students,
+        studentBalances = studentsState.balances,
         viewModel = container.studentsViewModel,
         snackbarHostState = rootSnackbar,
         onDismissRequest = { recordRequest = null },

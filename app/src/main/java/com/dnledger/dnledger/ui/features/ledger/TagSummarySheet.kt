@@ -320,7 +320,11 @@ fun TagSummaryContent(
                                     val countText = if (currentTag.studentCount == 1) "1 student" else "${currentTag.studentCount} students"
                                     val confirmed = confirm.show(
                                         title = "Delete #${currentTag.tag}?",
-                                        message = "This removes the tag label from $countText. Student transactions and balances won't change.",
+                                        message = if (currentTag.totalSubtractedPaise > 0) {
+                                            "This removes the tag label from $countText and restores its subtracted amounts back to each student's main balance."
+                                        } else {
+                                            "This removes the tag label from $countText. Student transactions and balances won't change."
+                                        },
                                         confirmLabel = "Delete tag",
                                         isDestructive = true,
                                         detailLabel = "#${currentTag.tag} · $countText · Remaining ${AppCurrency.formatPaise(currentTag.netPaise)}",
@@ -509,7 +513,7 @@ fun TagSummaryContent(
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
                     val splitInfo = if (positiveCount > 0) {
-                        " · auto-split across $positiveCount ${if (positiveCount == 1) "student" else "students"}"
+                        " · auto-split across $positiveCount ${if (positiveCount == 1) "student" else "students"} and deducted from main balances"
                     } else ""
                     Text(
                         text = "New remaining: ${AppCurrency.formatPaise(projectedNet)}$splitInfo",

@@ -325,6 +325,7 @@ fun StudentDetailScreen(
 
     val current = student
     val balance = current?.let { uiState.balanceOf(it.id) } ?: PaiseBalance(0)
+    val tagDeductedPaise = current?.let { uiState.tagDeductionOf(it.id) } ?: 0
     val positiveCustodyTotalPaise = remember(uiState.balances) {
         uiState.balances.values.filter { it.paise > 0 }.sumOf { it.paise.toLong() }
     }
@@ -333,10 +334,10 @@ fun StudentDetailScreen(
             .filter { it.signedAmountPaise > 0 }
             .sumOf { it.signedAmountPaise.toLong() }
     }
-    val totalOutPaise = remember(transactions) {
+    val totalOutPaise = remember(transactions, tagDeductedPaise) {
         transactions
             .filter { it.signedAmountPaise < 0 }
-            .sumOf { abs(it.signedAmountPaise).toLong() }
+            .sumOf { abs(it.signedAmountPaise).toLong() } + tagDeductedPaise.toLong()
     }
     val filteredTransactions = remember(transactions, selectedFilter) {
         when (selectedFilter) {
@@ -410,6 +411,7 @@ fun StudentDetailScreen(
                                     totalInPaise = totalInPaise,
                                     totalOutPaise = totalOutPaise,
                                     positiveCustodyTotalPaise = positiveCustodyTotalPaise,
+                                    tagDeductedPaise = tagDeductedPaise,
                                 )
                             }
                         }

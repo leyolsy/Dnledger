@@ -18,6 +18,7 @@ import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionCategory
 import com.dnledger.dnledger.domain.model.TransactionTagView
 import com.dnledger.dnledger.domain.model.TransactionType
+import com.dnledger.dnledger.domain.model.applyTagDeductions
 import com.dnledger.dnledger.ui.feedback.UiEffect
 import java.time.Instant
 import java.util.concurrent.CancellationException
@@ -37,11 +38,13 @@ import kotlinx.coroutines.launch
 data class StudentsUiState(
     val students: List<Student> = emptyList(),
     val balances: Map<String, PaiseBalance> = emptyMap(),
+    val tagDeductions: Map<String, Int> = emptyMap(),
     val custodyTotal: PaiseBalance = PaiseBalance(0),
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
 ) {
     fun balanceOf(studentId: String): PaiseBalance = balances[studentId] ?: PaiseBalance(0)
+    fun tagDeductionOf(studentId: String): Int = tagDeductions[studentId] ?: 0
 }
 
 class StudentsViewModel(
@@ -74,12 +77,15 @@ class StudentsViewModel(
                 combine(
                     studentRepo.observeAll(),
                     transactionRepo.observeBalances(),
-                ) { students, balances ->
+                    tagRepo.observeTagDeductionsByStudent(),
+                ) { students, rawBalances, tagDeductions ->
+                    val balances = applyTagDeductions(rawBalances, tagDeductions)
                     val sorted = students.sortedByDescending { it.updatedAt }
                     val total = balances.values.sumOf { it.paise }
                     StudentsUiState(
                         students = sorted,
                         balances = balances,
+                        tagDeductions = tagDeductions,
                         custodyTotal = PaiseBalance(total),
                         isLoading = false,
                         errorMessage = null,
@@ -109,8 +115,11 @@ class StudentsViewModel(
     fun observeTransactions(studentId: String): Flow<List<Transaction>> =
         transactionRepo.observeByStudent(studentId)
 
-    suspend fun getBalance(studentId: String): PaiseBalance =
-        transactionRepo.getBalance(studentId)
+    suspend fun getBalance(studentId: String): PaiseBalance {
+        val raw = transactionRepo.getBalance(studentId)
+        val deducted = tagRepo.getTagDeductionForStudent(studentId)
+        return PaiseBalance(raw.paise - deducted)
+    }
 
     suspend fun countTransactionsForStudent(studentId: String): Int =
         transactionRepo.countByStudent(studentId)
@@ -240,7 +249,7 @@ class StudentsViewModel(
         tagAmountPaise: Int? = null,
     ): Transaction {
         if (type == TransactionType.GIVEN || type == TransactionType.RETURNED_TO_STUDENT) {
-            val currentBalance = transactionRepo.getBalance(studentId)
+            val currentBalance = getBalance(studentId)
             if (currentBalance.paise < amountPaise) {
                 mutableEffects.tryEmit(UiEffect.ShowOverdraw(studentId, currentBalance.paise))
                 throw InsufficientBalanceException(studentId, currentBalance.paise)

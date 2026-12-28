@@ -13,6 +13,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.dnledger.dnledger.R
+import com.dnledger.dnledger.domain.model.PaiseBalance
 import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionType
@@ -62,6 +63,7 @@ fun TransactionEntryCoordinator(
     onOverdrawDetected: (OverdrawState) -> Unit,
     onDismissOverdraw: () -> Unit,
     onTransactionLogged: (Transaction) -> Unit = {},
+    studentBalances: Map<String, PaiseBalance> = emptyMap(),
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -130,6 +132,7 @@ fun TransactionEntryCoordinator(
             allowTypeChange = req.allowTypeChange,
             initialAmountPaise = req.initialAmountPaise,
             students = if (req.fixedStudent == null) studentsForPicker else null,
+            studentBalances = studentBalances,
         )
     }
 

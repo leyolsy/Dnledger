@@ -44,6 +44,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dnledger.dnledger.R
 import com.dnledger.dnledger.domain.model.InsufficientBalanceException
+import com.dnledger.dnledger.domain.model.PaiseBalance
 import com.dnledger.dnledger.domain.model.PaymentMode
 import com.dnledger.dnledger.domain.model.Student
 import com.dnledger.dnledger.domain.model.Transaction
@@ -87,6 +88,7 @@ fun AddTransactionSheetHost(
     allowTypeChange: Boolean = false,
     initialAmountPaise: Int? = null,
     students: List<Student>? = null,
+    studentBalances: Map<String, PaiseBalance> = emptyMap(),
     loadStudentActiveTags: suspend (String) -> List<TransactionTagView> = { emptyList() },
     getStudentBalance: suspend (String) -> Int = { Int.MAX_VALUE },
 ) {
@@ -98,6 +100,7 @@ fun AddTransactionSheetHost(
         AddTransactionContent(
             student = student,
             students = students,
+            studentBalances = studentBalances,
             type = type,
             allowTypeChange = allowTypeChange,
             initialAmountPaise = initialAmountPaise,
@@ -128,6 +131,7 @@ fun AddTransactionContent(
     onOverdraw: (student: Student, availablePaise: Int, attemptedPaise: Int?) -> Unit,
     onError: () -> Unit,
     modifier: Modifier = Modifier,
+    studentBalances: Map<String, PaiseBalance> = emptyMap(),
     loadStudentActiveTags: suspend (String) -> List<TransactionTagView> = { emptyList() },
     getStudentBalance: suspend (String) -> Int = { Int.MAX_VALUE },
 ) {
@@ -138,8 +142,8 @@ fun AddTransactionContent(
     val scope = rememberCoroutineScope()
 
     var selectedType by remember(type) { mutableStateOf(type) }
-    var selectedStudent by remember(student, students) {
-        mutableStateOf(student ?: students?.firstOrNull())
+    var selectedStudent by remember(student) {
+        mutableStateOf(student)
     }
     var adjustmentPositive by remember { mutableStateOf(true) }
     var showExtraDetails by remember { mutableStateOf(false) }
@@ -358,6 +362,7 @@ fun AddTransactionContent(
                     selectedStudent = it
                     if (formError != null) formError = null
                 },
+                balances = studentBalances,
             )
             Spacer(modifier = Modifier.height(spacing.md))
         }

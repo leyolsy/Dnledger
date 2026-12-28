@@ -16,7 +16,9 @@ import com.dnledger.dnledger.domain.model.TagSubtraction
 import com.dnledger.dnledger.domain.model.TagSummary
 import com.dnledger.dnledger.domain.model.Transaction
 import com.dnledger.dnledger.domain.model.TransactionTagView
+import com.dnledger.dnledger.domain.model.computeTagDeductionsByStudent
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.util.Locale
@@ -52,6 +54,8 @@ class TagRepository(
 
     fun observeAllTagMembers(): Flow<List<TagMemberRow>> = tagDao.observeAllTagMembers()
 
+    suspend fun getAllTagMembers(): List<TagMemberRow> = tagDao.getAllTagMembers()
+
     fun observeSubtractions(tagId: String): Flow<List<TagSubtraction>> =
         tagDao.observeSubtractions(tagId).map { list -> list.map { it.toModel() } }
 
@@ -60,6 +64,23 @@ class TagRepository(
 
     suspend fun getAllSubtractions(): List<TagSubtraction> =
         tagDao.getAllSubtractions().map { it.toModel() }
+
+    /**
+     * Emits each student's total proportional deduction across all tag subtractions.
+     */
+    fun observeTagDeductionsByStudent(): Flow<Map<String, Int>> =
+        combine(
+            observeAllTagMembers(),
+            observeAllSubtractions(),
+        ) { members, subtractions ->
+            computeTagDeductionsByStudent(members, subtractions)
+        }
+
+    suspend fun getTagDeductionsByStudent(): Map<String, Int> =
+        computeTagDeductionsByStudent(getAllTagMembers(), getAllSubtractions())
+
+    suspend fun getTagDeductionForStudent(studentId: String): Int =
+        getTagDeductionsByStudent()[studentId] ?: 0
 
     suspend fun addSubtraction(
         tagId: String,
